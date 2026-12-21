@@ -178,9 +178,11 @@
 
     if (!dbQuestions || dbQuestions.length === 0) {
       questions = window.DEFAULT_QUESTIONS.map((q, i) => window.QuestionUtils.normalizeQuestion(q, i));
+      window.QuestionUtils.assignMaterialTypesForBank(questions);
       await window.AppDB.putMany("questions", questions);
     } else {
       questions = dbQuestions.map((q, i) => window.QuestionUtils.normalizeQuestion(q, i)).filter(Boolean);
+      window.QuestionUtils.assignMaterialTypesForBank(questions);
     }
 
     recordsMap = {};
@@ -1853,6 +1855,7 @@
         }
 
         if (!allLoaded.length) throw new Error("未加载到有效题目");
+        window.QuestionUtils.assignMaterialTypesForBank(allLoaded);
         questions = allLoaded;
         sessionIds = questions.map((q) => q.id);
         currentIndex = 0;

@@ -71,33 +71,60 @@
   }
 
   // 自动识别资料分析材料类型：文字型 / 表格型 / 图表型 / 综合型
-  function classifyMaterialType(raw, materialText, materialImages) {
-    if (raw.materialType && ["文字型", "表格型", "图表型", "综合型"].includes(raw.materialType)) {
-      return raw.materialType;
-    }
-    const hintStr = `${raw.subType || ""} ${raw.source || ""}`;
-    if (/综合/.test(hintStr) && /材料|资料|型/.test(hintStr)) return "综合型";
-    if (/表格/.test(hintStr)) return "表格型";
-    if (/图表|图形/.test(hintStr)) return "图表型";
-    if (/文字/.test(hintStr)) return "文字型";
-
-    const text = String(materialText || "");
-    const cleanText = text.replace(/<[^>]+>/g, "").replace(/\s+/g, "");
-    const hasImgs = Array.isArray(materialImages) && materialImages.length > 0;
+  // 说明：本套真题库中的表格均以图片形式存在，因此结合材料正文与同组小题题干/解析关键词精准判定
+  function classifyMaterialGroup(qs) {
+    if (!qs || !qs.length) return "文字型";
+    const q0 = qs[0];
+    const text = String(q0.materialText || "");
+    const clean = text.replace(/<[^>]+>/g, "").replace(/\s+/g, "");
+    const hasImgs = Array.isArray(q0.materialImages) && q0.materialImages.length > 0;
     const hasTableSyntax = /\|---|\<table/i.test(text);
-    const hasTableKw = /(下表|表\s*[1一二]|如下表|见表|表所示)/.test(cleanText);
-    const hasChartKw = /(下图|图\s*[1一二]|如下图|见图|图所示|柱状图|折线图|饼图)/.test(cleanText);
-
-    const isTable = hasTableSyntax || (hasImgs && hasTableKw);
-    const isChart = hasImgs && !hasTableSyntax && !hasTableKw ? true : hasChartKw;
-    const isLongText = cleanText.length > 180;
 
     if (!hasTableSyntax && !hasImgs) return "文字型";
-    const signals = [isLongText, isTable || hasTableKw, hasImgs || hasChartKw].filter(Boolean).length;
-    if (signals >= 2) return "综合型";
-    if (isTable) return "表格型";
-    if (isChart || hasImgs) return "图表型";
-    return "文字型";
+
+    const allQA = qs.map((q) => `${q.stem || ""} ${q.analysis || ""}`).join(" ");
+    const combined = `${clean} ${allQA}`;
+    const hasTableKw = /(表格|统计表|下表|如下表|见表|表\s*[1一二]|表中|表所示)/.test(combined);
+    const hasChartKw = /(统计图|柱状图|折线图|饼图|条形图|趋势图|下图|如下图|见图|图\s*[1一二]|图中|图所示|图形材料)/.test(combined);
+
+    const isLongDataText = clean.length > 320;
+    // 同时包含“表+图”，或大段独立数据文字(>320字)+图/表 -> 综合型
+    if ((hasTableKw && hasChartKw) || (isLongDataText && (hasImgs || hasTableSyntax))) {
+      return "综合型";
+    }
+    if (hasTableSyntax || hasTableKw) {
+      return "表格型";
+    }
+    return "图表型";
+  }
+
+  function classifyMaterialType(raw, materialText, materialImages) {
+    return classifyMaterialGroup([
+      {
+        materialText: materialText !== undefined ? materialText : raw.materialText,
+        materialImages: materialImages !== undefined ? materialImages : raw.materialImages,
+        stem: raw.stem,
+        analysis: raw.analysis
+      }
+    ]);
+  }
+
+  // 对整套题库按 materialId 整组实时归类 materialType（无需修改 JSON 文件）
+  function assignMaterialTypesForBank(questionList) {
+    const groups = new Map();
+    (questionList || []).forEach((q) => {
+      if (q && q.materialId) {
+        if (!groups.has(q.materialId)) groups.set(q.materialId, []);
+        groups.get(q.materialId).push(q);
+      }
+    });
+    groups.forEach((qs) => {
+      const mt = classifyMaterialGroup(qs);
+      qs.forEach((q) => {
+        q.materialType = mt;
+      });
+    });
+    return questionList;
   }
 
   // 标准化题目对象（向下兼容旧 category、字符串 options 等）
@@ -536,6 +563,7 @@
   window.QuestionUtils = {
     extractYear,
     classifyMaterialType,
+    assignMaterialTypesForBank,
     normalizeQuestion
   };
 })();
