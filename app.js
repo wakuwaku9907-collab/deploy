@@ -6,6 +6,8 @@
   function loadPrefs() {
     const def = {
       mode: "submit", // submit | instant | exam
+      theme: "paper", // paper(默认护眼米黄) | light | dark
+      focusMode: false,
       pencilOnly: true,
       penWidth: 2.2,
       fontSize: 17,
@@ -64,8 +66,11 @@
     selectedSubTypes: new Set(), // "module||subType"
     selectedModules: new Set(),
     quotas: {}, // module -> number
+    subQuotas: {}, // module -> { subType -> number }
+    expandedModules: new Set(),
+    presetExamMinutes: 90,
     count: 10, // 0 = 全部
-    order: "random" // random | seq
+    order: "grouped" // grouped(默认) | random | seq
   };
 
   let manualImageBase64 = "";
@@ -232,6 +237,13 @@
   }
 
   function applyPrefsUI() {
+    document.documentElement.setAttribute("data-theme", prefs.theme || "paper");
+    document.querySelectorAll("[data-theme-btn]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.themeBtn === (prefs.theme || "paper"));
+    });
+    document.body.classList.toggle("focus-mode", !!prefs.focusMode);
+    if ($("btnFocusMode")) $("btnFocusMode").classList.toggle("active", !!prefs.focusMode);
+
     document.documentElement.style.setProperty("--stem-size", prefs.fontSize + "px");
     document.documentElement.style.setProperty("--stem-lh", prefs.lineHeight);
     document.querySelectorAll("[data-fontsize]").forEach((b) => {
@@ -593,7 +605,7 @@
     const used = seenIds || new Set();
     const dedupPool = pool.filter((q) => !used.has(q.id));
     let groups = groupQuestionsByMaterial(dedupPool);
-    if (order === "random") groups = shuffleArray(groups);
+    if (order === "random" || order === "grouped") groups = shuffleArray(groups);
 
     const picked = [];
     for (const g of groups) {
@@ -606,6 +618,85 @@
       }
     }
     return picked;
+  }
+
+  // 按模块与细分题型归类排列（同题型内随机，一材多题始终整组连续不拆散）
+  const MODULE_ORDER = ["政治理论", "常识判断", "言语理解与表达", "言语理解", "数量关系", "判断推理", "资料分析"];
+  function sortGroupedByModuleAndSubType(list) {
+    const groups = groupQuestionsByMaterial(list);
+    const buckets = new Map();
+    groups.forEach((g) => {
+      const first = g[0];
+      const key = `${first.module || "未分类"}||${first.subType || "未细分"}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(g);
+    });
+
+    const sortedKeys = Array.from(buckets.keys()).sort((a, b) => {
+      const [ma, sa] = a.split("||");
+      const [mb, sb] = b.split("||");
+      const ia = MODULE_ORDER.indexOf(ma);
+      const ib = MODULE_ORDER.indexOf(mb);
+      if (ia !== ib) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      if (ma !== mb) return ma.localeCompare(mb, "zh-CN");
+      return sa.localeCompare(sb, "zh-CN");
+    });
+
+    const result = [];
+    sortedKeys.forEach((k) => {
+      const shuffledGroups = shuffleArray(buckets.get(k));
+      shuffledGroups.forEach((g) => result.push(...g));
+    });
+    return result;
+  }
+
+  // 根据预设的关键词自动匹配题库中真实存在的模块与细分题型
+  function resolveModuleAlias(presetMod, availableMods) {
+    if (availableMods.includes(presetMod)) return presetMod;
+    if (presetMod === "言语理解与表达" && availableMods.includes("言语理解")) return "言语理解";
+    if (presetMod === "言语理解" && availableMods.includes("言语理解与表达")) return "言语理解与表达";
+    return presetMod;
+  }
+
+  function applyPresetToDrawConfig(preset, tree) {
+    const availMods = Object.keys(tree);
+    drawConfig.quotas = {};
+    drawConfig.subQuotas = {};
+    drawConfig.presetExamMinutes = preset.examMinutes || 90;
+
+    Object.entries(preset.quotas || {}).forEach(([pm, qCount]) => {
+      const realMod = resolveModuleAlias(pm, availMods);
+      drawConfig.quotas[realMod] = qCount;
+    });
+
+    const kwGroups = window.SUBTYPE_KEYWORD_GROUPS || {};
+    Object.entries(preset.subQuotas || {}).forEach(([pm, subObj]) => {
+      const realMod = resolveModuleAlias(pm, availMods);
+      const realSubs = tree[realMod] ? Object.keys(tree[realMod].subs) : [];
+      drawConfig.subQuotas[realMod] = {};
+
+      Object.entries(subObj || {}).forEach(([presetSub, count]) => {
+        if (realSubs.includes(presetSub)) {
+          drawConfig.subQuotas[realMod][presetSub] = (drawConfig.subQuotas[realMod][presetSub] || 0) + count;
+          return;
+        }
+        const kws = kwGroups[presetSub] || [presetSub];
+        const matched = realSubs.filter((rs) => kws.some((kw) => rs.includes(kw)));
+        if (matched.length > 0) {
+          // 按各真实细分题型的可用题数比例分配配额
+          const totalAvail = matched.reduce((s, rs) => s + (tree[realMod].subs[rs].total || 0), 0) || matched.length;
+          let remain = count;
+          matched.forEach((rs, idx) => {
+            const share = idx === matched.length - 1 ? remain : Math.round((count * (tree[realMod].subs[rs].total || 1)) / totalAvail);
+            const take = Math.max(0, Math.min(remain, share));
+            if (take > 0) {
+              drawConfig.subQuotas[realMod][rs] = (drawConfig.subQuotas[realMod][rs] || 0) + take;
+              remain -= take;
+            }
+          });
+        }
+      });
+    });
   }
 
   function renderDrawModalContent() {
@@ -704,59 +795,108 @@
       box.appendChild(wrap);
       container.appendChild(box);
     } else {
-      // 模式 C：按考试比例组卷
+      // 模式 C：按考试比例组卷（3套全真卷 + 6套单模块标准卷 + 两级细分题型配额展开）
       const box = document.createElement("div");
       box.className = "section-box";
-      box.innerHTML = `<div class="section-title">⚖️ 按考试比例组卷（预设与自定义配额）</div>`;
+      box.innerHTML = `<div class="section-title">⚖️ 按考试比例组卷（点击大模块可展开设置细分题型配额）</div>`;
 
-      const presetRow = document.createElement("div");
-      presetRow.className = "toolbar-group";
-      presetRow.style.marginBottom = "10px";
+      const fullRow = document.createElement("div");
+      fullRow.className = "toolbar-group";
+      fullRow.style.marginBottom = "8px";
+      const singleRow = document.createElement("div");
+      singleRow.className = "toolbar-group";
+      singleRow.style.marginBottom = "10px";
+
       const allPresets = [...window.DEFAULT_PROPORTION_PRESETS, ...(prefs.customPresets || [])];
       allPresets.forEach((p) => {
         const b = document.createElement("button");
-        b.className = "btn btn-sm";
+        b.className = "btn btn-sm" + (p.category === "full" ? " btn-primary" : "");
         b.textContent = p.name;
         b.addEventListener("click", () => {
-          drawConfig.quotas = Object.assign({}, p.quotas);
+          applyPresetToDrawConfig(p, tree);
           renderDrawModalContent();
+          showToast(`已载入「${p.name}」（限时模考默认 ${p.examMinutes || 90} 分钟）`);
         });
-        presetRow.appendChild(b);
+        if (p.category === "full") fullRow.appendChild(b);
+        else singleRow.appendChild(b);
       });
 
       const savePresetBtn = document.createElement("button");
       savePresetBtn.className = "btn btn-sm btn-warning";
       savePresetBtn.textContent = "💾 保存为自定义预设";
       savePresetBtn.addEventListener("click", () => {
-        const name = prompt("请输入自定义预设名称（如：我的行测冲刺卷）：");
+        const name = prompt("请输入自定义预设名称（如：我的冲刺套卷）：");
         if (!name || !name.trim()) return;
         prefs.customPresets = prefs.customPresets || [];
-        prefs.customPresets.push({ id: "cp_" + Date.now(), name: name.trim(), quotas: Object.assign({}, drawConfig.quotas) });
+        prefs.customPresets.push({
+          id: "cp_" + Date.now(),
+          name: name.trim(),
+          category: "custom",
+          examMinutes: drawConfig.presetExamMinutes || 90,
+          quotas: Object.assign({}, drawConfig.quotas),
+          subQuotas: JSON.parse(JSON.stringify(drawConfig.subQuotas || {}))
+        });
         savePrefs();
         renderDrawModalContent();
         showToast("已保存自定义预设");
       });
-      presetRow.appendChild(savePresetBtn);
-      box.appendChild(presetRow);
+      singleRow.appendChild(savePresetBtn);
+      box.appendChild(fullRow);
+      box.appendChild(singleRow);
 
       const allMods = Array.from(new Set([...Object.keys(tree), ...Object.keys(drawConfig.quotas)]));
       allMods.forEach((m) => {
         const avail = tree[m] ? tree[m].total : 0;
         const val = Number(drawConfig.quotas[m]) || 0;
+        const isExpanded = drawConfig.expandedModules.has(m);
+        const modSubs = tree[m] ? Object.keys(tree[m].subs) : [];
+
         const row = document.createElement("div");
         row.className = "quota-row";
+        row.style.flexDirection = "column";
+        row.style.alignItems = "stretch";
         row.innerHTML = `
-          <div>
-            <strong>${escapeHtml(m)}</strong>
-            <span style="color:var(--muted);margin-left:6px;">当前可用 ${avail} 题</span>
-            ${val > avail ? `<span class="quota-warn" style="margin-left:6px;">该模块当前最多仅 ${avail} 题，将自动按上限抽取</span>` : ""}
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="cursor:pointer;" class="quota-mod-toggle">
+              <span>${isExpanded ? "▾" : "▸"}</span>
+              <strong>${escapeHtml(m)}</strong>
+              <span style="color:var(--muted);margin-left:6px;">可用 ${avail} 题</span>
+              ${val > avail ? `<span class="quota-warn" style="margin-left:6px;">最多仅 ${avail} 题</span>` : ""}
+            </div>
+            <input type="number" class="text-input quota-mod-inp" min="0" style="width:76px;" value="${val}" />
           </div>
-          <input type="number" class="text-input" min="0" style="width:76px;" value="${val}" />
+          <div class="quota-sub-wrap ${isExpanded ? "" : "hidden"}" style="padding:8px 0 2px 18px;display:flex;flex-wrap:wrap;gap:8px;"></div>
         `;
-        row.querySelector("input").addEventListener("input", (e) => {
+
+        row.querySelector(".quota-mod-toggle").addEventListener("click", () => {
+          if (drawConfig.expandedModules.has(m)) drawConfig.expandedModules.delete(m);
+          else drawConfig.expandedModules.add(m);
+          renderDrawModalContent();
+        });
+
+        row.querySelector(".quota-mod-inp").addEventListener("input", (e) => {
           drawConfig.quotas[m] = Math.max(0, Number(e.target.value) || 0);
           renderDrawModalContent();
         });
+
+        const subWrap = row.querySelector(".quota-sub-wrap");
+        if (modSubs.length) {
+          modSubs.forEach((s) => {
+            const sAvail = tree[m].subs[s].total;
+            const sVal = (drawConfig.subQuotas[m] && Number(drawConfig.subQuotas[m][s])) || 0;
+            const item = document.createElement("div");
+            item.className = "chip-check";
+            item.innerHTML = `<span>${escapeHtml(s)} (${sAvail})</span><input type="number" min="0" style="width:52px;padding:2px 4px;border:1px solid var(--border-strong);border-radius:6px;" value="${sVal}" />`;
+            item.querySelector("input").addEventListener("input", (e) => {
+              if (!drawConfig.subQuotas[m]) drawConfig.subQuotas[m] = {};
+              drawConfig.subQuotas[m][s] = Math.max(0, Number(e.target.value) || 0);
+              const subSum = Object.values(drawConfig.subQuotas[m]).reduce((a, b) => a + (Number(b) || 0), 0);
+              if (subSum > 0) drawConfig.quotas[m] = subSum;
+              renderDrawModalContent();
+            });
+            subWrap.appendChild(item);
+          });
+        }
         box.appendChild(row);
       });
       container.appendChild(box);
@@ -769,7 +909,7 @@
     $("drawSummaryHint").textContent = `当前年份与来源下共有 ${pool.length} 道可用题目`;
   }
 
-  function executeDraw() {
+  function executeDraw(startExamImmediately) {
     const pool = getYearFilteredPool();
     const donePool = drawConfig.source === "undone" && drawConfig.backfillDone ? getYearFilteredPool("done") : [];
     const seenIds = new Set();
@@ -797,22 +937,45 @@
         backfillCount = extra.length;
       }
     } else {
-      // 模式 C：按考试比例组卷（严格无放回）
+      // 模式 C：按考试比例组卷（支持两级细分题型配额 + 严格无放回）
       const mods = Object.keys(drawConfig.quotas).filter((m) => Number(drawConfig.quotas[m]) > 0);
       mods.forEach((m) => {
         const quota = Number(drawConfig.quotas[m]);
         requestedTotal += quota;
         const modPool = pool.filter((q) => (q.module || "未分类") === m);
-        const primary = pickQuestionsPreservingMaterials(modPool, quota, "random", seenIds);
-        result.push(...primary);
-        undonePickedCount += primary.length;
+        const modDonePool = donePool.filter((q) => (q.module || "未分类") === m);
+        const subQ = drawConfig.subQuotas[m] || {};
+        const subEntries = Object.entries(subQ).filter(([, c]) => Number(c) > 0);
 
-        if (drawConfig.source === "undone" && drawConfig.backfillDone && primary.length < quota) {
-          const deficit = quota - primary.length;
-          const modDonePool = donePool.filter((q) => (q.module || "未分类") === m);
-          const extra = pickQuestionsPreservingMaterials(modDonePool, deficit, "random", seenIds);
-          result.push(...extra);
-          backfillCount += extra.length;
+        let modPicked = 0;
+        if (subEntries.length > 0) {
+          subEntries.forEach(([s, sCount]) => {
+            const c = Number(sCount);
+            const p = pickQuestionsPreservingMaterials(modPool.filter((q) => (q.subType || "未细分") === s), c, "random", seenIds);
+            result.push(...p);
+            undonePickedCount += p.length;
+            modPicked += p.length;
+            if (drawConfig.source === "undone" && drawConfig.backfillDone && p.length < c) {
+              const ex = pickQuestionsPreservingMaterials(modDonePool.filter((q) => (q.subType || "未细分") === s), c - p.length, "random", seenIds);
+              result.push(...ex);
+              backfillCount += ex.length;
+              modPicked += ex.length;
+            }
+          });
+        }
+
+        // 若该模块仍有剩余配额，从该模块剩余题目中补抽
+        if (modPicked < quota) {
+          const remain = quota - modPicked;
+          const p = pickQuestionsPreservingMaterials(modPool, remain, "random", seenIds);
+          result.push(...p);
+          undonePickedCount += p.length;
+          modPicked += p.length;
+          if (drawConfig.source === "undone" && drawConfig.backfillDone && modPicked < quota) {
+            const ex = pickQuestionsPreservingMaterials(modDonePool, quota - modPicked, "random", seenIds);
+            result.push(...ex);
+            backfillCount += ex.length;
+          }
         }
       });
     }
@@ -822,12 +985,34 @@
       return;
     }
 
+    // 默认按模块与细分题型归类排列（一材多题始终整组连续）
+    if (drawConfig.order === "grouped") {
+      result = sortGroupedByModuleAndSubType(result);
+    }
+
     sessionIds = result.map((q) => q.id);
     currentIndex = 0;
     sessionElapsedSec = 0;
     questionElapsedSec = 0;
     $("drawModal").classList.add("hidden");
     switchView("practice", true);
+
+    if (startExamImmediately) {
+      const mins = drawConfig.presetExamMinutes || 90;
+      exam = {
+        active: true,
+        durationSec: mins * 60,
+        remainingSec: mins * 60,
+        startedAt: Date.now(),
+        answers: {}
+      };
+      $("examBanner").classList.remove("hidden");
+      updateExamProgress();
+      updateExamTimerUI();
+      renderCurrentQuestion();
+      showToast(`已开启限时模考：共 ${sessionIds.length} 题，限时 ${mins} 分钟`);
+      return;
+    }
 
     if (drawConfig.source === "undone" && requestedTotal > 0 && undonePickedCount < requestedTotal) {
       if (drawConfig.backfillDone && backfillCount > 0) {
@@ -836,7 +1021,7 @@
         showToast(`当前条件仅剩 ${undonePickedCount} 道未做题，已为你抽取这 ${undonePickedCount} 道`);
       }
     } else {
-      showToast(`已成功抽取 ${sessionIds.length} 道题（无重复）`);
+      showToast(`已成功抽取 ${sessionIds.length} 道题（已按题型归类排列）`);
     }
   }
 
@@ -1132,6 +1317,23 @@
       b.addEventListener("click", () => switchView(b.dataset.view, false));
     });
 
+    // 3 套阅读主题一键切换
+    document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        prefs.theme = btn.dataset.themeBtn;
+        savePrefs();
+        applyPrefsUI();
+      });
+    });
+
+    // 专注模式开关
+    $("btnFocusMode").addEventListener("click", () => {
+      prefs.focusMode = !prefs.focusMode;
+      savePrefs();
+      applyPrefsUI();
+      showToast(prefs.focusMode ? "已开启专注模式（隐藏次要信息）" : "已退出专注模式");
+    });
+
     // 画笔工具栏
     document.querySelectorAll("[data-tool]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1321,7 +1523,8 @@
     });
     $("btnCloseDraw").addEventListener("click", () => $("drawModal").classList.add("hidden"));
     $("btnCancelDraw").addEventListener("click", () => $("drawModal").classList.add("hidden"));
-    $("btnStartDraw").addEventListener("click", executeDraw);
+    $("btnStartDraw").addEventListener("click", () => executeDraw(false));
+    $("btnStartDrawExam").addEventListener("click", () => executeDraw(true));
 
     document.querySelectorAll("[data-drawmode]").forEach((btn) => {
       btn.addEventListener("click", () => {

@@ -334,32 +334,122 @@
     }
   ];
 
-  // 内置按考试比例组卷预设
+  // 内置按考试比例组卷预设：3 套全真模考卷 + 6 套单模块标准套卷（支持两级细分题型配额与限时模考时长联动）
   window.DEFAULT_PROPORTION_PRESETS = [
     {
-      id: "preset_daily_40",
-      name: "日常小套卷（40题）",
+      id: "preset_zhice_100",
+      name: "职测全真卷（100题/90分）",
+      category: "full",
+      examMinutes: 90,
       quotas: {
-        言语理解: 10,
-        判断推理: 10,
-        资料分析: 10,
-        数量关系: 5,
-        政治理论: 5
+        政治理论: 10,
+        常识判断: 10,
+        言语理解与表达: 25,
+        数量关系: 10,
+        判断推理: 30,
+        资料分析: 15
+      },
+      subQuotas: {
+        言语理解与表达: { 逻辑填空: 10, 片段阅读: 10, 语句表达: 5 },
+        判断推理: { 图形推理: 5, 定义判断: 10, 类比推理: 5, 逻辑判断: 10 }
       }
     },
     {
-      id: "preset_full_100",
-      name: "全真比例卷（100题）",
+      id: "preset_shengkao_120",
+      name: "省考全真卷（120题/120分）",
+      category: "full",
+      examMinutes: 120,
       quotas: {
-        言语理解: 30,
-        判断推理: 30,
-        资料分析: 15,
-        数量关系: 10,
         政治理论: 10,
-        常识判断: 5
+        常识判断: 10,
+        言语理解与表达: 30,
+        数量关系: 15,
+        判断推理: 35,
+        资料分析: 20
+      },
+      subQuotas: {
+        言语理解与表达: { 逻辑填空: 10, 片段阅读: 14, 语句表达: 6 },
+        判断推理: { 图形推理: 10, 定义判断: 10, 类比推理: 5, 逻辑判断: 10 }
       }
+    },
+    {
+      id: "preset_guokao_135",
+      name: "国考全真卷（135题/120分）",
+      category: "full",
+      examMinutes: 120,
+      quotas: {
+        政治理论: 20,
+        常识判断: 15,
+        言语理解与表达: 30,
+        数量关系: 15,
+        判断推理: 35,
+        资料分析: 20
+      },
+      subQuotas: {
+        言语理解与表达: { 逻辑填空: 10, 片段阅读: 14, 语句表达: 6 },
+        判断推理: { 图形推理: 10, 定义判断: 10, 类比推理: 5, 逻辑判断: 10 }
+      }
+    },
+    {
+      id: "preset_mod_zz",
+      name: "政治理论标准卷（20题）",
+      category: "single",
+      examMinutes: 15,
+      quotas: { 政治理论: 20 },
+      subQuotas: {}
+    },
+    {
+      id: "preset_mod_cs",
+      name: "常识判断标准卷（20题）",
+      category: "single",
+      examMinutes: 15,
+      quotas: { 常识判断: 20 },
+      subQuotas: {}
+    },
+    {
+      id: "preset_mod_yy",
+      name: "言语标准套卷（30题）",
+      category: "single",
+      examMinutes: 30,
+      quotas: { 言语理解与表达: 30 },
+      subQuotas: { 言语理解与表达: { 逻辑填空: 10, 片段阅读: 14, 语句表达: 6 } }
+    },
+    {
+      id: "preset_mod_sl",
+      name: "数量关系标准卷（15题）",
+      category: "single",
+      examMinutes: 15,
+      quotas: { 数量关系: 15 },
+      subQuotas: {}
+    },
+    {
+      id: "preset_mod_pd",
+      name: "判断推理标准套卷（35题）",
+      category: "single",
+      examMinutes: 35,
+      quotas: { 判断推理: 35 },
+      subQuotas: { 判断推理: { 图形推理: 10, 定义判断: 10, 类比推理: 5, 逻辑判断: 10 } }
+    },
+    {
+      id: "preset_mod_zl",
+      name: "资料分析标准卷（20题）",
+      category: "single",
+      examMinutes: 25,
+      quotas: { 资料分析: 20 },
+      subQuotas: {}
     }
   ];
+
+  // 细分题型关键词归类映射（兼容不同题库命名差异）
+  window.SUBTYPE_KEYWORD_GROUPS = {
+    逻辑填空: ["逻辑填空", "选词填空", "实词", "成语", "虚词"],
+    片段阅读: ["片段阅读", "中心理解", "主旨", "意图", "细节", "标题", "词句理解", "态度"],
+    语句表达: ["语句表达", "语句排序", "语句填空", "接语选择", "下文推断"],
+    图形推理: ["图形推理", "图推"],
+    定义判断: ["定义判断", "定义"],
+    类比推理: ["类比推理", "类比"],
+    逻辑判断: ["逻辑判断", "削弱", "加强", "翻译推理", "真假推理", "组合排列", "日常结论"]
+  };
 
   // 标准 JSON 导入模板（含 year 字段说明）
   window.JSON_IMPORT_TEMPLATE = JSON.stringify(

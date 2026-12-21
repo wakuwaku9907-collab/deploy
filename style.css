@@ -1,4 +1,29 @@
-:root {
+:root,
+:root[data-theme="paper"] {
+  --bg: #f5f0e6;
+  --card: #fdfaf2;
+  --card-soft: #f6f1e5;
+  --text: #2c261e;
+  --muted: #6e6558;
+  --border: #e6decb;
+  --border-strong: #d5cbb5;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-light: #e8f0fe;
+  --success: #15803d;
+  --success-bg: #edf7f0;
+  --danger: #dc2626;
+  --danger-bg: #fdf0f0;
+  --warning: #b45309;
+  --warning-bg: #fef7e6;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --shadow: 0 2px 10px rgba(44, 38, 30, 0.06);
+  --stem-size: 17px;
+  --stem-lh: 1.85;
+}
+
+:root[data-theme="light"] {
   --bg: #f3f5f9;
   --card: #ffffff;
   --card-soft: #f8fafc;
@@ -15,12 +40,62 @@
   --danger-bg: #fef2f2;
   --warning: #d97706;
   --warning-bg: #fffbeb;
-  --radius: 14px;
-  --radius-sm: 10px;
   --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
-  --stem-size: 17px;
-  --stem-lh: 1.85;
 }
+
+:root[data-theme="dark"] {
+  --bg: #0f172a;
+  --card: #1e293b;
+  --card-soft: #162033;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --border: #334155;
+  --border-strong: #475569;
+  --primary: #3b82f6;
+  --primary-hover: #60a5fa;
+  --primary-light: #1e3a5f;
+  --success: #22c55e;
+  --success-bg: #143324;
+  --danger: #f87171;
+  --danger-bg: #3b1a1e;
+  --warning: #fbbf24;
+  --warning-bg: #3b2f14;
+  --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .btn,
+:root[data-theme="dark"] .tool-btn,
+:root[data-theme="dark"] .select-input,
+:root[data-theme="dark"] .text-input,
+:root[data-theme="dark"] .option-item,
+:root[data-theme="dark"] .ink-surface,
+:root[data-theme="dark"] .note-textarea,
+:root[data-theme="dark"] .code-textarea,
+:root[data-theme="dark"] .modal-card,
+:root[data-theme="dark"] .tree-module,
+:root[data-theme="dark"] .chip-check,
+:root[data-theme="dark"] .sheet-num {
+  background: var(--card);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] .ink-toolbar-pill {
+  background: rgba(30, 41, 59, 0.94);
+}
+
+:root[data-theme="dark"] .scratchpad-body {
+  background-color: #1e293b;
+}
+
+:root[data-theme="dark"] .analysis-box,
+:root[data-theme="dark"] .tree-module-head {
+  background: var(--card-soft);
+}
+
+:root[data-theme="dark"] .analysis-text { color: #cbd5e1; }
+:root[data-theme="dark"] .option-key { background: #334155; color: #e2e8f0; }
 
 * {
   box-sizing: border-box;
@@ -114,45 +189,74 @@ button, select, input, textarea { font-family: inherit; }
 .btn-warning { background: var(--warning-bg); border-color: #fde68a; color: var(--warning); }
 .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
 
-/* 固定画笔工具栏 */
+/* 精致紧凑悬浮胶囊画笔栏（类似 iPad 笔记软件） */
 .ink-toolbar {
   position: sticky;
-  top: 52px;
+  top: 50px;
   z-index: 45;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--border);
-  padding: 7px 14px;
+  padding: 6px 12px 2px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.ink-toolbar-pill {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 5px 12px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.09);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
 }
 
 .tool-btn {
-  border: 1px solid var(--border);
-  background: #fff;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text);
-  padding: 5px 9px;
-  border-radius: 9px;
+  padding: 5px 8px;
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   user-select: none;
   -webkit-user-select: none;
 }
+
+.tool-btn:hover { background: var(--card-soft); }
 
 .tool-btn.active {
   background: var(--primary-light);
   border-color: var(--primary);
   color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary) inset;
 }
+
+.pill-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  margin: 0 2px;
+}
+
+/* 专注模式：隐藏次要信息，把最大视野留给题干与选项 */
+body.focus-mode .control-bar,
+body.focus-mode .nav-tabs-main,
+body.focus-mode #qSourceTag,
+body.focus-mode #qWrongCountTag {
+  display: none !important;
+}
+
+body.focus-mode .ink-toolbar { top: 48px; }
 
 .color-dot {
   width: 11px;
@@ -371,23 +475,24 @@ button, select, input, textarea { font-family: inherit; }
   pointer-events: none;
 }
 
-/* 选项列表 + 排除删除线 */
-.options-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+/* 选项列表 + 排除删除线（加大触控区） */
+.options-list { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
 .option-row { display: flex; align-items: stretch; gap: 8px; }
 .option-item {
   flex: 1;
   text-align: left;
   border: 1.5px solid var(--border);
-  background: #fff;
-  border-radius: 12px;
-  padding: 11px 14px;
-  font-size: calc(var(--stem-size) - 1px);
-  line-height: 1.55;
+  background: var(--card);
+  border-radius: 13px;
+  padding: 15px 16px;
+  min-height: 54px;
+  font-size: calc(var(--stem-size) - 0.5px);
+  line-height: 1.6;
   color: var(--text);
   cursor: pointer;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
   transition: all 0.15s;
 }
 .option-item:hover { border-color: #93c5fd; background: #f8fbff; }
@@ -431,9 +536,16 @@ button, select, input, textarea { font-family: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 16px;
+  margin-top: 18px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
+}
+
+.btn-nav-lg {
+  padding: 11px 22px;
+  font-size: 14.5px;
+  min-width: 116px;
+  border-radius: 12px;
 }
 
 .analysis-box {

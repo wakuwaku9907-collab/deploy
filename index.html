@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="paper">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
@@ -16,43 +16,48 @@
       <span>✏️ 公考手写刷题本</span>
       <span class="brand-badge">iPad Pencil · IndexedDB</span>
     </div>
-    <nav class="nav-tabs">
+    <nav class="nav-tabs nav-tabs-main">
       <button class="btn active" data-view="practice">刷题练习</button>
       <button class="btn" data-view="wrong">错题本 <span id="wrongBadge">0</span></button>
       <button class="btn" data-view="fav">收藏夹 <span id="favBadge">0</span></button>
       <button class="btn" data-view="print">打印错题</button>
     </nav>
     <div class="nav-tabs">
-      <button class="btn btn-primary" id="btnOpenDraw">🎯 抽题 / 组卷</button>
-      <button class="btn" id="btnToggleSheet">📋 答题卡</button>
-      <button class="btn" id="btnToggleScratchpad">📝 演草板</button>
-      <button class="btn" id="btnOpenBank">📦 题库 / 导入</button>
+      <button class="btn btn-sm" data-theme-btn="light" title="纯净白">☀️</button>
+      <button class="btn btn-sm active" data-theme-btn="paper" title="护眼纸质米黄">📜</button>
+      <button class="btn btn-sm" data-theme-btn="dark" title="夜间深色">🌙</button>
+      <button class="btn btn-sm" id="btnFocusMode" title="专注模式：隐藏次要信息">🧘 专注</button>
+      <button class="btn btn-primary btn-sm" id="btnOpenDraw">🎯 抽题/组卷</button>
+      <button class="btn btn-sm" id="btnToggleSheet">📋 答题卡</button>
+      <button class="btn btn-sm" id="btnToggleScratchpad">📝 演草板</button>
+      <button class="btn btn-sm" id="btnOpenBank">📦 题库</button>
     </div>
   </header>
 
-  <!-- 固定画笔工具栏 -->
+  <!-- 精致紧凑悬浮胶囊画笔栏 -->
   <div class="ink-toolbar no-print" id="inkToolbar">
-    <div class="toolbar-group">
-      <button class="tool-btn active" data-tool="select">👆 选答/滑动</button>
-      <button class="tool-btn" data-tool="pen-red"><span class="color-dot" style="background:#dc2626"></span>红笔</button>
-      <button class="tool-btn" data-tool="pen-black"><span class="color-dot" style="background:#0f172a"></span>黑笔</button>
-      <button class="tool-btn" data-tool="pen-blue"><span class="color-dot" style="background:#2563eb"></span>蓝笔</button>
-      <select class="select-input" id="selPenWidth" style="padding:4px 6px;font-size:12px;" title="细笔粗细">
-        <option value="1.6">极细</option>
-        <option value="2.2" selected>标准</option>
-        <option value="3.5">加粗</option>
+    <div class="ink-toolbar-pill">
+      <button class="tool-btn active" data-tool="select">👆 选答</button>
+      <span class="pill-divider"></span>
+      <button class="tool-btn" data-tool="pen-red"><span class="color-dot" style="background:#dc2626"></span>红</button>
+      <button class="tool-btn" data-tool="pen-black"><span class="color-dot" style="background:#0f172a"></span>黑</button>
+      <button class="tool-btn" data-tool="pen-blue"><span class="color-dot" style="background:#2563eb"></span>蓝</button>
+      <select class="select-input" id="selPenWidth" style="padding:3px 5px;font-size:11px;border-radius:999px;" title="细笔粗细">
+        <option value="1.6">细</option>
+        <option value="2.2" selected>中</option>
+        <option value="3.5">粗</option>
       </select>
-      <button class="tool-btn" data-tool="hl-yellow"><span class="color-dot" style="background:#facc15"></span>黄荧光</button>
-      <button class="tool-btn" data-tool="hl-green"><span class="color-dot" style="background:#4ade80"></span>绿荧光</button>
-      <button class="tool-btn" data-tool="hl-pink"><span class="color-dot" style="background:#f472b6"></span>粉荧光</button>
-      <button class="tool-btn" data-tool="eraser">🧽 橡皮</button>
-    </div>
-    <div class="toolbar-group">
-      <button class="tool-btn" id="btnUndoStem">↩️ 撤销</button>
-      <button class="tool-btn" id="btnClearStem">🗑️ 清空题干笔迹</button>
-      <label class="pencil-toggle on" id="pencilToggleLabel" title="默认开启：iPad 上 Apple Pencil 落笔直接画，手指仍可上下滑动页面和点选项；电脑端鼠标可直接画">
+      <span class="pill-divider"></span>
+      <button class="tool-btn" data-tool="hl-yellow"><span class="color-dot" style="background:#facc15"></span>黄</button>
+      <button class="tool-btn" data-tool="hl-green"><span class="color-dot" style="background:#4ade80"></span>绿</button>
+      <button class="tool-btn" data-tool="hl-pink"><span class="color-dot" style="background:#f472b6"></span>粉</button>
+      <button class="tool-btn" data-tool="eraser">🧽</button>
+      <span class="pill-divider"></span>
+      <button class="tool-btn" id="btnUndoStem" title="撤销">↩️</button>
+      <button class="tool-btn" id="btnClearStem" title="清空本题笔迹">🗑️</button>
+      <label class="pencil-toggle on" id="pencilToggleLabel" style="padding:4px 8px;border-radius:999px;" title="默认开启：Apple Pencil 落笔直接画，手指仍可流畅滑屏和点选项">
         <input type="checkbox" id="chkPencilOnly" checked />
-        <span>仅笔绘制(防误触)</span>
+        <span>仅笔</span>
       </label>
     </div>
   </div>
@@ -180,14 +185,14 @@
             <!-- 选项区（含右侧排除删除线按钮） -->
             <div class="options-list" id="optionsList"></div>
 
-            <!-- 底部操作栏 -->
+            <!-- 底部操作栏（加大上一题/下一题触控区） -->
             <div class="action-bar">
               <div class="toolbar-group">
-                <button class="btn" id="btnPrev">← 上一题</button>
-                <button class="btn" id="btnNext">下一题 →</button>
+                <button class="btn btn-nav-lg" id="btnPrev">← 上一题</button>
+                <button class="btn btn-nav-lg" id="btnNext">下一题 →</button>
               </div>
               <div class="toolbar-group">
-                <button class="btn btn-primary hidden" id="btnConfirmSubmit">确认提交</button>
+                <button class="btn btn-primary btn-nav-lg hidden" id="btnConfirmSubmit">确认提交</button>
                 <button class="btn hidden" id="btnRedoQuestion">🔄 保留笔迹重做</button>
                 <button class="btn hidden" id="btnClearAndRedo">🧹 清空笔迹并重做</button>
                 <button class="btn btn-success hidden" id="btnMarkMastered">✅ 已掌握，移出错题本</button>
@@ -310,14 +315,16 @@
             <input type="number" class="text-input" id="inpCustomCount" style="width:82px;" min="1" placeholder="自定义" />
           </div>
           <div class="toolbar-group">
-            <label class="chip-check"><input type="radio" name="drawOrder" value="random" checked />随机打乱</label>
-            <label class="chip-check"><input type="radio" name="drawOrder" value="seq" />顺序抽取</label>
+            <label class="chip-check"><input type="radio" name="drawOrder" value="grouped" checked />按模块与细分题型归类排列（默认，同题型内随机）</label>
+            <label class="chip-check"><input type="radio" name="drawOrder" value="random" />完全随机打乱</label>
+            <label class="chip-check"><input type="radio" name="drawOrder" value="seq" />按题库顺序</label>
           </div>
         </div>
       </div>
       <div class="modal-footer">
         <span style="margin-right:auto;font-size:13px;color:var(--muted);" id="drawSummaryHint"></span>
         <button class="btn" id="btnCancelDraw">取消</button>
+        <button class="btn btn-warning" id="btnStartDrawExam">⏱ 开启限时模考</button>
         <button class="btn btn-primary" id="btnStartDraw">开始刷题</button>
       </div>
     </div>
