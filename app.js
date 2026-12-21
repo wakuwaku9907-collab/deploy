@@ -67,6 +67,7 @@
     selectedModules: new Set(),
     quotas: {}, // module -> number
     subQuotas: {}, // module -> { subType -> number }
+    materialQuotas: { 文字型: 1, 表格型: 1, 图表型: 1, 综合型: 1 }, // 资料分析4类材料篇数
     expandedModules: new Set(),
     presetExamMinutes: 90,
     count: 10, // 0 = 全部
@@ -384,6 +385,12 @@
       splitEl.classList.add("has-material");
       matCard.classList.remove("hidden");
       $("materialIdTag").textContent = q.materialId;
+      if (q.materialType) {
+        $("materialTypeTag").classList.remove("hidden");
+        $("materialTypeTag").textContent = q.materialType;
+      } else {
+        $("materialTypeTag").classList.add("hidden");
+      }
       setRichText($("materialContent"), q.materialText || "");
       renderGallery($("materialImagesWrap"), q.materialImages || []);
       materialCanvasEngine.setStrokes(strokesMap["m:" + q.materialId] || []);
@@ -658,11 +665,101 @@
     return presetMod;
   }
 
+  // 资料分析按材料类型（文字型/表格型/图表型/综合型）均衡整组抽题，缺额自动从其他类型补足
+  const MATERIAL_TYPES = ["文字型", "表格型", "图表型", "综合型"];
+
+  function pickMaterialsBalanced(modPool, modDonePool, matQuotas, fallbackTotalQs, seenIds, backfillDone) {
+    const pickFromList = (list) => {
+      const dedup = list.filter((q) => !seenIds.has(q.id));
+      const groups = shuffleArray(groupQuestionsByMaterial(dedup));
+      const byType = { 文字型: [], 表格型: [], 图表型: [], 综合型: [] };
+      groups.forEach((g) => {
+        const mt = g[0].materialType || "文字型";
+        if (!byType[mt]) byType[mt] = [];
+        byType[mt].push(g);
+      });
+      return byType;
+    };
+
+    const byType = pickFromList(modPool);
+    const chosenGroups = [];
+    const shortfallTypes = [];
+    let targetPassages = MATERIAL_TYPES.reduce((s, t) => s + (Number(matQuotas[t]) || 0), 0);
+    if (targetPassages <= 0 && fallbackTotalQs > 0) {
+      targetPassages = Math.max(1, Math.round(fallbackTotalQs / 5));
+    }
+
+    // 第一轮：按设定的各材料类型篇数抽取
+    let deficitPassages = 0;
+    MATERIAL_TYPES.forEach((t) => {
+      const want = Number(matQuotas[t]) || 0;
+      const avail = byType[t] || [];
+      const take = Math.min(want, avail.length);
+      for (let i = 0; i < take; i++) chosenGroups.push(avail.shift());
+      if (take < want) {
+        deficitPassages += want - take;
+        shortfallTypes.push(t);
+      }
+    });
+
+    // 第二轮：若有某类材料不足，自动从其他有余量的材料类型中轮询补足
+    while (deficitPassages > 0) {
+      let added = false;
+      for (const t of MATERIAL_TYPES) {
+        if (deficitPassages <= 0) break;
+        if (byType[t] && byType[t].length > 0) {
+          chosenGroups.push(byType[t].shift());
+          deficitPassages--;
+          added = true;
+        }
+      }
+      if (!added) break;
+    }
+
+    // 第三轮：若开启了已做题补足且仍不足篇数
+    if (deficitPassages > 0 && backfillDone && modDonePool.length) {
+      const doneByType = pickFromList(modDonePool);
+      while (deficitPassages > 0) {
+        let added = false;
+        for (const t of MATERIAL_TYPES) {
+          if (deficitPassages <= 0) break;
+          if (doneByType[t] && doneByType[t].length > 0) {
+            chosenGroups.push(doneByType[t].shift());
+            deficitPassages--;
+            added = true;
+          }
+        }
+        if (!added) break;
+      }
+    }
+
+    const picked = [];
+    chosenGroups.forEach((g) => {
+      g.forEach((q) => {
+        if (!seenIds.has(q.id)) {
+          seenIds.add(q.id);
+          picked.push(q);
+        }
+      });
+    });
+    return { picked, shortfallTypes };
+  }
+
   function applyPresetToDrawConfig(preset, tree) {
     const availMods = Object.keys(tree);
     drawConfig.quotas = {};
     drawConfig.subQuotas = {};
     drawConfig.presetExamMinutes = preset.examMinutes || 90;
+
+    // 资料分析预设自动匹配材料篇数（4篇=1+1+1+1，3篇=1+1+1+0）
+    const zlQuota = Number((preset.quotas || {})["资料分析"]) || 0;
+    if (zlQuota >= 20) {
+      drawConfig.materialQuotas = { 文字型: 1, 表格型: 1, 图表型: 1, 综合型: 1 };
+    } else if (zlQuota >= 15) {
+      drawConfig.materialQuotas = { 文字型: 1, 表格型: 1, 图表型: 1, 综合型: 0 };
+    } else if (zlQuota > 0) {
+      drawConfig.materialQuotas = { 文字型: 1, 表格型: 1, 图表型: 0, 综合型: 0 };
+    }
 
     Object.entries(preset.quotas || {}).forEach(([pm, qCount]) => {
       const realMod = resolveModuleAlias(pm, availMods);
@@ -880,7 +977,28 @@
         });
 
         const subWrap = row.querySelector(".quota-sub-wrap");
-        if (modSubs.length) {
+        if (m === "资料分析") {
+          // 资料分析展开显示 4 种材料类型（文字型/表格型/图表型/综合型）的可用篇数与篇数微调
+          const zlGroups = groupQuestionsByMaterial(pool.filter((q) => (q.module || "未分类") === "资料分析"));
+          const matTypeCounts = { 文字型: 0, 表格型: 0, 图表型: 0, 综合型: 0 };
+          zlGroups.forEach((g) => {
+            const mt = g[0].materialType || "文字型";
+            if (matTypeCounts[mt] !== undefined) matTypeCounts[mt]++;
+          });
+          MATERIAL_TYPES.forEach((mt) => {
+            const pVal = Number(drawConfig.materialQuotas[mt]) || 0;
+            const item = document.createElement("div");
+            item.className = "chip-check";
+            item.innerHTML = `<span>${mt} (${matTypeCounts[mt]}篇)</span><input type="number" min="0" style="width:48px;padding:2px 4px;border:1px solid var(--border-strong);border-radius:6px;" value="${pVal}" /><span>篇</span>`;
+            item.querySelector("input").addEventListener("input", (e) => {
+              drawConfig.materialQuotas[mt] = Math.max(0, Number(e.target.value) || 0);
+              const totalP = MATERIAL_TYPES.reduce((s, t) => s + (Number(drawConfig.materialQuotas[t]) || 0), 0);
+              drawConfig.quotas["资料分析"] = totalP * 5;
+              renderDrawModalContent();
+            });
+            subWrap.appendChild(item);
+          });
+        } else if (modSubs.length) {
           modSubs.forEach((s) => {
             const sAvail = tree[m].subs[s].total;
             const sVal = (drawConfig.subQuotas[m] && Number(drawConfig.subQuotas[m][s])) || 0;
@@ -906,7 +1024,15 @@
   }
 
   function updateDrawSummaryHint(pool) {
-    $("drawSummaryHint").textContent = `当前年份与来源下共有 ${pool.length} 道可用题目`;
+    let text = `当前年份与来源下共有 ${pool.length} 道可用题目`;
+    if (drawConfig.mode === "proportion" && Number(drawConfig.quotas["资料分析"]) > 0) {
+      const mq = drawConfig.materialQuotas || {};
+      const parts = MATERIAL_TYPES.filter((t) => Number(mq[t]) > 0).map((t) => `${t.replace("型", "")}${mq[t]}篇`);
+      if (parts.length) {
+        text += ` ｜ 资料分析 ${drawConfig.quotas["资料分析"]}题（${parts.join(" · ")}）`;
+      }
+    }
+    $("drawSummaryHint").textContent = text;
   }
 
   function executeDraw(startExamImmediately) {
@@ -937,13 +1063,32 @@
         backfillCount = extra.length;
       }
     } else {
-      // 模式 C：按考试比例组卷（支持两级细分题型配额 + 严格无放回）
+      // 模式 C：按考试比例组卷（支持两级细分题型配额 + 资料分析4类材料均衡抽题 + 严格无放回）
       const mods = Object.keys(drawConfig.quotas).filter((m) => Number(drawConfig.quotas[m]) > 0);
+      let zlShortfallMsg = "";
       mods.forEach((m) => {
         const quota = Number(drawConfig.quotas[m]);
         requestedTotal += quota;
         const modPool = pool.filter((q) => (q.module || "未分类") === m);
         const modDonePool = donePool.filter((q) => (q.module || "未分类") === m);
+
+        if (m === "资料分析") {
+          const { picked, shortfallTypes } = pickMaterialsBalanced(
+            modPool,
+            modDonePool,
+            drawConfig.materialQuotas || {},
+            quota,
+            seenIds,
+            drawConfig.source === "undone" && drawConfig.backfillDone
+          );
+          result.push(...picked);
+          undonePickedCount += picked.length;
+          if (shortfallTypes.length) {
+            zlShortfallMsg = `（资料分析 ${shortfallTypes.join("/")} 余量不足，已自动从其他材料类型补足）`;
+          }
+          return;
+        }
+
         const subQ = drawConfig.subQuotas[m] || {};
         const subEntries = Object.entries(subQ).filter(([, c]) => Number(c) > 0);
 
@@ -1021,7 +1166,7 @@
         showToast(`当前条件仅剩 ${undonePickedCount} 道未做题，已为你抽取这 ${undonePickedCount} 道`);
       }
     } else {
-      showToast(`已成功抽取 ${sessionIds.length} 道题（已按题型归类排列）`);
+      showToast(`已成功抽取 ${sessionIds.length} 道题（已按题型归类排列）${typeof zlShortfallMsg !== "undefined" ? zlShortfallMsg : ""}`);
     }
   }
 

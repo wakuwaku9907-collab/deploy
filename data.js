@@ -70,6 +70,36 @@
     return null; // 未标注年份
   }
 
+  // 自动识别资料分析材料类型：文字型 / 表格型 / 图表型 / 综合型
+  function classifyMaterialType(raw, materialText, materialImages) {
+    if (raw.materialType && ["文字型", "表格型", "图表型", "综合型"].includes(raw.materialType)) {
+      return raw.materialType;
+    }
+    const hintStr = `${raw.subType || ""} ${raw.source || ""}`;
+    if (/综合/.test(hintStr) && /材料|资料|型/.test(hintStr)) return "综合型";
+    if (/表格/.test(hintStr)) return "表格型";
+    if (/图表|图形/.test(hintStr)) return "图表型";
+    if (/文字/.test(hintStr)) return "文字型";
+
+    const text = String(materialText || "");
+    const cleanText = text.replace(/<[^>]+>/g, "").replace(/\s+/g, "");
+    const hasImgs = Array.isArray(materialImages) && materialImages.length > 0;
+    const hasTableSyntax = /\|---|\<table/i.test(text);
+    const hasTableKw = /(下表|表\s*[1一二]|如下表|见表|表所示)/.test(cleanText);
+    const hasChartKw = /(下图|图\s*[1一二]|如下图|见图|图所示|柱状图|折线图|饼图)/.test(cleanText);
+
+    const isTable = hasTableSyntax || (hasImgs && hasTableKw);
+    const isChart = hasImgs && !hasTableSyntax && !hasTableKw ? true : hasChartKw;
+    const isLongText = cleanText.length > 180;
+
+    if (!hasTableSyntax && !hasImgs) return "文字型";
+    const signals = [isLongText, isTable || hasTableKw, hasImgs || hasChartKw].filter(Boolean).length;
+    if (signals >= 2) return "综合型";
+    if (isTable) return "表格型";
+    if (isChart || hasImgs) return "图表型";
+    return "文字型";
+  }
+
   // 标准化题目对象（向下兼容旧 category、字符串 options 等）
   function normalizeQuestion(raw, fallbackIdx = 0) {
     if (!raw || typeof raw !== "object") return null;
@@ -113,6 +143,9 @@
       : [];
 
     const materialImages = Array.isArray(raw.materialImages) ? raw.materialImages.filter(Boolean) : [];
+    const materialId = raw.materialId ? String(raw.materialId).trim() : "";
+    const materialText = raw.materialText ? String(raw.materialText) : "";
+    const materialType = materialId ? classifyMaterialType(raw, materialText, materialImages) : "";
 
     return {
       id,
@@ -120,8 +153,9 @@
       subType,
       source,
       year,
-      materialId: raw.materialId ? String(raw.materialId).trim() : "",
-      materialText: raw.materialText ? String(raw.materialText) : "",
+      materialId,
+      materialType,
+      materialText,
       materialImages,
       stem: raw.stem ? String(raw.stem) : "",
       stemImages,
@@ -501,6 +535,7 @@
 
   window.QuestionUtils = {
     extractYear,
+    classifyMaterialType,
     normalizeQuestion
   };
 })();
