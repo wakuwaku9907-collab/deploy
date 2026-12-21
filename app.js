@@ -609,7 +609,7 @@
     return a;
   }
 
-  // 严格无放回抽样（通过 seenIds 确保绝不重复，且一材多题整组抽取）
+  // 严格无放回抽样（通过 seenIds 确保绝不重复；严格检查 picked.length + g.length <= limitCount 防止一拖五/篇章阅读超额）
   function pickQuestionsPreservingMaterials(pool, limitCount, order, seenIds) {
     const used = seenIds || new Set();
     const dedupPool = pool.filter((q) => !used.has(q.id));
@@ -619,6 +619,8 @@
     const picked = [];
     for (const g of groups) {
       if (limitCount > 0 && picked.length >= limitCount) break;
+      // 严防多题组超额：如果加入该组会超过上限，则跳过该组，继续找单题或刚好放得下的组
+      if (limitCount > 0 && picked.length + g.length > limitCount) continue;
       for (const q of g) {
         if (!used.has(q.id)) {
           used.add(q.id);
@@ -629,31 +631,64 @@
     return picked;
   }
 
-  // 按模块与细分题型归类排列（同题型内随机，一材多题始终整组连续不拆散）
+  // 六大模块固定顺序 + 各模块内部细分题型固定先后顺序（严格按真实试卷排列，同题型内随机，一材多题不拆散）
   const MODULE_ORDER = ["政治理论", "常识判断", "言语理解与表达", "言语理解", "数量关系", "判断推理", "资料分析"];
+  const ZL_MAT_ORDER = ["表格型", "图表型", "文字型", "综合型"];
+
+  function getSubTypeRank(mod, subType, materialType) {
+    const s = String(subType || "");
+    if (mod === "言语理解与表达" || mod === "言语理解") {
+      if (/(逻辑填空|选词填空|实词|成语|虚词)/.test(s)) return 10;
+      if (/(中心理解|主旨)/.test(s)) return 20;
+      if (/意图/.test(s)) return 21;
+      if (/细节/.test(s)) return 22;
+      if (/标题/.test(s)) return 23;
+      if (/(词句理解|词句)/.test(s)) return 24;
+      if (/(片段阅读|态度)/.test(s)) return 25;
+      if (/(语句排序|排序)/.test(s)) return 30;
+      if (/语句填空/.test(s)) return 31;
+      if (/(接语|下文推断|语句表达)/.test(s)) return 32;
+      return 90;
+    }
+    if (mod === "判断推理") {
+      if (/(图形推理|图推)/.test(s)) return 10;
+      if (/(定义判断|定义)/.test(s)) return 20;
+      if (/(类比推理|类比)/.test(s)) return 30;
+      if (/(逻辑判断|削弱|加强|翻译|真假|组合|排列|结论)/.test(s)) return 40;
+      return 90;
+    }
+    if (mod === "资料分析") {
+      const idx = ZL_MAT_ORDER.indexOf(materialType || "");
+      return idx === -1 ? 90 : idx * 10;
+    }
+    return 50;
+  }
+
   function sortGroupedByModuleAndSubType(list) {
     const groups = groupQuestionsByMaterial(list);
     const buckets = new Map();
     groups.forEach((g) => {
       const first = g[0];
-      const key = `${first.module || "未分类"}||${first.subType || "未细分"}`;
-      if (!buckets.has(key)) buckets.set(key, []);
-      buckets.get(key).push(g);
+      const mod = first.module || "未分类";
+      const sub = mod === "资料分析" ? first.materialType || "文字型" : first.subType || "未细分";
+      const rank = getSubTypeRank(mod, first.subType, first.materialType);
+      const key = `${mod}||${String(rank).padStart(2, "0")}||${sub}`;
+      if (!buckets.has(key)) buckets.set(key, { mod, rank, sub, items: [] });
+      buckets.get(key).items.push(g);
     });
 
-    const sortedKeys = Array.from(buckets.keys()).sort((a, b) => {
-      const [ma, sa] = a.split("||");
-      const [mb, sb] = b.split("||");
-      const ia = MODULE_ORDER.indexOf(ma);
-      const ib = MODULE_ORDER.indexOf(mb);
+    const sortedBuckets = Array.from(buckets.values()).sort((a, b) => {
+      const ia = MODULE_ORDER.indexOf(a.mod);
+      const ib = MODULE_ORDER.indexOf(b.mod);
       if (ia !== ib) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-      if (ma !== mb) return ma.localeCompare(mb, "zh-CN");
-      return sa.localeCompare(sb, "zh-CN");
+      if (a.mod !== b.mod) return a.mod.localeCompare(b.mod, "zh-CN");
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return a.sub.localeCompare(b.sub, "zh-CN");
     });
 
     const result = [];
-    sortedKeys.forEach((k) => {
-      const shuffledGroups = shuffleArray(buckets.get(k));
+    sortedBuckets.forEach((b) => {
+      const shuffledGroups = shuffleArray(b.items);
       shuffledGroups.forEach((g) => result.push(...g));
     });
     return result;
@@ -673,7 +708,12 @@
   function pickMaterialsBalanced(modPool, modDonePool, matQuotas, fallbackTotalQs, seenIds, backfillDone) {
     const pickFromList = (list) => {
       const dedup = list.filter((q) => !seenIds.has(q.id));
-      const groups = shuffleArray(groupQuestionsByMaterial(dedup));
+      // 过滤掉超过 6 题的异常超大材料组，并优先把标准 5 题一篇的材料排在前面
+      const validGroups = groupQuestionsByMaterial(dedup).filter((g) => g.length <= 6);
+      const std5 = shuffleArray(validGroups.filter((g) => g.length === 5));
+      const others = shuffleArray(validGroups.filter((g) => g.length !== 5));
+      const groups = [...std5, ...others];
+
       const byType = { 文字型: [], 表格型: [], 图表型: [], 综合型: [] };
       groups.forEach((g) => {
         const mt = g[0].materialType || "文字型";
@@ -1097,7 +1137,8 @@
         let modPicked = 0;
         if (subEntries.length > 0) {
           subEntries.forEach(([s, sCount]) => {
-            const c = Number(sCount);
+            const c = Math.min(Number(sCount), Math.max(0, quota - modPicked));
+            if (c <= 0) return;
             const p = pickQuestionsPreservingMaterials(modPool.filter((q) => (q.subType || "未细分") === s), c, "random", seenIds);
             result.push(...p);
             undonePickedCount += p.length;
