@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="公考手写刷题" />
+  <title>公考手写刷题本 · iPad Apple Pencil 专用</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 顶部导航 -->
+  <header class="topbar no-print">
+    <div class="brand">
+      <span>✏️ 公考手写刷题本</span>
+      <span class="brand-badge">iPad Pencil · IndexedDB</span>
+    </div>
+    <nav class="nav-tabs">
+      <button class="btn active" data-view="practice">刷题练习</button>
+      <button class="btn" data-view="wrong">错题本 <span id="wrongBadge">0</span></button>
+      <button class="btn" data-view="fav">收藏夹 <span id="favBadge">0</span></button>
+      <button class="btn" data-view="print">打印错题</button>
+    </nav>
+    <div class="nav-tabs">
+      <button class="btn btn-primary" id="btnOpenDraw">🎯 抽题 / 组卷</button>
+      <button class="btn" id="btnToggleSheet">📋 答题卡</button>
+      <button class="btn" id="btnToggleScratchpad">📝 演草板</button>
+      <button class="btn" id="btnOpenBank">📦 题库 / 导入</button>
+    </div>
+  </header>
+
+  <!-- 固定画笔工具栏 -->
+  <div class="ink-toolbar no-print" id="inkToolbar">
+    <div class="toolbar-group">
+      <button class="tool-btn active" data-tool="select">👆 选答/滑动</button>
+      <button class="tool-btn" data-tool="pen-red"><span class="color-dot" style="background:#dc2626"></span>红笔</button>
+      <button class="tool-btn" data-tool="pen-black"><span class="color-dot" style="background:#0f172a"></span>黑笔</button>
+      <button class="tool-btn" data-tool="pen-blue"><span class="color-dot" style="background:#2563eb"></span>蓝笔</button>
+      <select class="select-input" id="selPenWidth" style="padding:4px 6px;font-size:12px;" title="细笔粗细">
+        <option value="1.6">极细</option>
+        <option value="2.2" selected>标准</option>
+        <option value="3.5">加粗</option>
+      </select>
+      <button class="tool-btn" data-tool="hl-yellow"><span class="color-dot" style="background:#facc15"></span>黄荧光</button>
+      <button class="tool-btn" data-tool="hl-green"><span class="color-dot" style="background:#4ade80"></span>绿荧光</button>
+      <button class="tool-btn" data-tool="hl-pink"><span class="color-dot" style="background:#f472b6"></span>粉荧光</button>
+      <button class="tool-btn" data-tool="eraser">🧽 橡皮</button>
+    </div>
+    <div class="toolbar-group">
+      <button class="tool-btn" id="btnUndoStem">↩️ 撤销</button>
+      <button class="tool-btn" id="btnClearStem">🗑️ 清空题干笔迹</button>
+      <label class="pencil-toggle on" id="pencilToggleLabel" title="默认开启：iPad 上 Apple Pencil 落笔直接画，手指仍可上下滑动页面和点选项；电脑端鼠标可直接画">
+        <input type="checkbox" id="chkPencilOnly" checked />
+        <span>仅笔绘制(防误触)</span>
+      </label>
+    </div>
+  </div>
+
+  <main class="app-shell">
+    <!-- 限时模考倒计时横幅 -->
+    <div class="exam-banner hidden no-print" id="examBanner">
+      <div>
+        <strong>⏱ 限时模考进行中</strong>
+        <span style="margin-left:10px;font-size:13px;opacity:0.9;" id="examProgressText">已选 0 / 0 题</span>
+      </div>
+      <div class="exam-timer" id="examTimerText">15:00</div>
+      <div class="toolbar-group">
+        <button class="btn btn-success btn-sm" id="btnSubmitExam">交卷并看成绩单</button>
+        <button class="btn btn-sm" id="btnCancelExam">退出模考</button>
+      </div>
+    </div>
+
+    <!-- 模式、计时器与阅读调节栏 -->
+    <section class="control-bar no-print" id="controlBar">
+      <div class="toolbar-group">
+        <label>答题模式：</label>
+        <select class="select-input" id="selMode">
+          <option value="submit">先选后交（默认）</option>
+          <option value="instant">即选即判</option>
+          <option value="exam">限时模考</option>
+        </select>
+
+        <!-- 错题本专属筛选排序 -->
+        <select class="select-input hidden" id="selWrongModule">
+          <option value="ALL">全部大模块</option>
+        </select>
+        <select class="select-input hidden" id="selWrongSort">
+          <option value="count">按错误次数排序</option>
+          <option value="recent">按最近出错排序</option>
+        </select>
+
+        <span class="timer-pill" id="sessionTimerPill">总用时 00:00</span>
+        <span class="timer-pill" id="questionTimerPill">本题 00:00</span>
+        <button class="btn btn-sm" id="btnShowReport">📊 本组成绩单</button>
+      </div>
+
+      <div class="toolbar-group">
+        <label>字号：</label>
+        <button class="btn btn-sm" data-fontsize="15">小</button>
+        <button class="btn btn-sm active" data-fontsize="17">中</button>
+        <button class="btn btn-sm" data-fontsize="20">大</button>
+        <label style="margin-left:4px;">行距：</label>
+        <select class="select-input" id="selLineHeight">
+          <option value="1.65">标准</option>
+          <option value="2.1" selected>宽松(易划线)</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- 可折叠答题卡 -->
+    <section class="answer-sheet hidden no-print" id="answerSheet">
+      <div class="sheet-header">
+        <strong>📋 答题卡（点击题号快速跳转）</strong>
+        <div class="sheet-legend">
+          <span class="legend-item"><span class="legend-dot" style="background:#fff;border:1px solid #cbd5e1"></span>未做</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#dbeafe;border:1px solid #60a5fa"></span>已选待交</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#f0fdf4;border:1px solid #86efac"></span>做对</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#fef2f2;border:1px solid #fca5a5"></span>做错</span>
+          <span class="legend-item">★ 已收藏</span>
+        </div>
+      </div>
+      <div class="sheet-grid" id="sheetGrid"></div>
+    </section>
+
+    <!-- 主刷题工作区 -->
+    <div class="workspace-layout" id="practiceWorkspace">
+      <div class="question-main">
+        <!-- 空状态 -->
+        <div class="card hidden" id="emptyState" style="text-align:center;padding:48px 20px;">
+          <h3 style="margin:0 0 8px;">当前列表暂无题目</h3>
+          <p style="color:var(--muted);margin:0 0 16px;" id="emptyStateDesc">可以点击「抽题 / 组卷」重新筛选，或导入新题库。</p>
+          <button class="btn btn-primary" id="btnEmptyReset">显示全部题目</button>
+        </div>
+
+        <!-- 一材多题分屏容器 -->
+        <div class="split-layout" id="splitLayout">
+          <!-- 共享材料卡片 -->
+          <section class="card material-sticky hidden" id="materialCard">
+            <div class="card-header">
+              <div class="tag-row">
+                <span class="tag">📄 共享材料</span>
+                <span class="tag tag-muted" id="materialIdTag"></span>
+              </div>
+              <div class="toolbar-group">
+                <button class="btn btn-sm" id="btnUndoMat">↩️ 撤销材料</button>
+                <button class="btn btn-sm" id="btnClearMat">🗑️ 清空材料</button>
+              </div>
+            </div>
+            <div class="ink-surface" id="materialSurface">
+              <div class="ink-content" id="materialContent"></div>
+              <div class="img-gallery hidden" id="materialImagesWrap"></div>
+              <canvas class="ink-canvas" id="materialCanvas"></canvas>
+            </div>
+          </section>
+
+          <!-- 题目卡片 -->
+          <section class="card" id="questionCard">
+            <div class="card-header">
+              <div class="tag-row">
+                <span class="tag" id="qModuleTag">言语理解</span>
+                <span class="tag tag-sub" id="qSubTypeTag">中心理解</span>
+                <span class="tag tag-year hidden" id="qYearTag">2026年</span>
+                <span class="tag tag-muted hidden" id="qSourceTag"></span>
+                <span class="tag tag-muted" id="qIndexTag">第 1 / 10 题</span>
+                <span class="tag tag-danger hidden" id="qWrongCountTag">错 1 次</span>
+              </div>
+              <div class="toolbar-group">
+                <button class="btn btn-sm" id="btnToggleFav">☆ 收藏/存疑</button>
+              </div>
+            </div>
+
+            <!-- 题干手写区 -->
+            <div class="ink-surface" id="stemSurface">
+              <div class="ink-content" id="stemContent"></div>
+              <div class="img-gallery hidden" id="stemImagesWrap"></div>
+              <canvas class="ink-canvas" id="stemCanvas"></canvas>
+            </div>
+
+            <!-- 选项区（含右侧排除删除线按钮） -->
+            <div class="options-list" id="optionsList"></div>
+
+            <!-- 底部操作栏 -->
+            <div class="action-bar">
+              <div class="toolbar-group">
+                <button class="btn" id="btnPrev">← 上一题</button>
+                <button class="btn" id="btnNext">下一题 →</button>
+              </div>
+              <div class="toolbar-group">
+                <button class="btn btn-primary hidden" id="btnConfirmSubmit">确认提交</button>
+                <button class="btn hidden" id="btnRedoQuestion">🔄 保留笔迹重做</button>
+                <button class="btn hidden" id="btnClearAndRedo">🧹 清空笔迹并重做</button>
+                <button class="btn btn-success hidden" id="btnMarkMastered">✅ 已掌握，移出错题本</button>
+              </div>
+            </div>
+
+            <!-- 解析区 -->
+            <div class="analysis-box hidden" id="analysisBox">
+              <div class="analysis-status" id="analysisStatus"></div>
+              <div class="analysis-text" id="analysisText"></div>
+            </div>
+
+            <!-- 错因笔记 -->
+            <div class="note-box">
+              <label for="noteTextarea">📝 错因笔记 / 复盘心得（自动保存到 IndexedDB）</label>
+              <textarea class="note-textarea" id="noteTextarea" placeholder="记录漏看的关键词、易错陷阱或解题技巧，复盘时随时可见..."></textarea>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 可折叠演草板 -->
+      <aside class="scratchpad-panel hidden no-print" id="scratchpadPanel">
+        <div class="scratchpad-header">
+          <span>📐 演草板（列竖式 / 画图）</span>
+          <div class="toolbar-group">
+            <button class="btn btn-sm" id="btnUndoScratch">↩️ 撤销</button>
+            <button class="btn btn-sm" id="btnClearScratch">🗑️ 清屏</button>
+            <button class="btn btn-sm" id="btnCloseScratch">收起</button>
+          </div>
+        </div>
+        <div class="scratchpad-body">
+          <canvas class="scratchpad-canvas" id="scratchpadCanvas"></canvas>
+        </div>
+      </aside>
+    </div>
+
+    <!-- 错题打印/导出 PDF 视图 -->
+    <section class="print-view hidden" id="printView">
+      <div class="card-header no-print">
+        <strong>🖨 错题本打印 / 导出 PDF 视图</strong>
+        <div class="toolbar-group">
+          <button class="btn btn-primary" id="btnDoPrint">打印 / 存为 PDF</button>
+          <button class="btn" id="btnExitPrint">返回刷题</button>
+        </div>
+      </div>
+      <div id="printContent"></div>
+    </section>
+  </main>
+
+  <!-- 抽题 / 组卷弹窗 -->
+  <div class="modal-backdrop hidden" id="drawModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>🎯 抽题 / 组卷中心</span>
+        <button class="btn btn-sm" id="btnCloseDraw">关闭</button>
+      </div>
+      <div class="modal-body">
+        <!-- 3 种模式切换 -->
+        <div class="toolbar-group" style="margin-bottom:12px;">
+          <button class="btn active" data-drawmode="subType">模式A：细分专项刷</button>
+          <button class="btn" data-drawmode="module">模式B：大模块综合刷</button>
+          <button class="btn" data-drawmode="proportion">模式C：按考试比例组卷</button>
+        </div>
+
+        <!-- 年份筛选区（对3种模式均生效） -->
+        <div class="section-box">
+          <div class="section-title">📅 按年份筛选（实时更新下方各模块可用题数）</div>
+          <div class="toolbar-group" style="margin-bottom:8px;">
+            <button class="btn btn-sm active" data-yearpreset="all">全部年份</button>
+            <button class="btn btn-sm" data-yearpreset="3">近3年</button>
+            <button class="btn btn-sm" data-yearpreset="5">近5年</button>
+            <button class="btn btn-sm" data-yearpreset="10">近10年</button>
+            <button class="btn btn-sm" data-yearpreset="range">自定义区间</button>
+            <button class="btn btn-sm" data-yearpreset="pick">具体年份多选</button>
+            <label class="chip-check" style="margin-left:auto;">
+              <input type="checkbox" id="chkIncludeNoYear" checked />
+              <span>包含未标注年份</span>
+            </label>
+          </div>
+          <div class="toolbar-group hidden" id="yearRangeBox" style="margin-bottom:8px;">
+            <label>起止年份：</label>
+            <input type="number" class="text-input" id="inpYearFrom" style="width:90px;" placeholder="2020" />
+            <span>至</span>
+            <input type="number" class="text-input" id="inpYearTo" style="width:90px;" placeholder="2026" />
+          </div>
+          <div class="toolbar-group hidden" id="yearPickBox"></div>
+        </div>
+
+        <!-- 题目来源筛选 -->
+        <div class="section-box">
+          <div class="section-title">📂 题目来源筛选（默认只抽未做过的题，防止重复）</div>
+          <div class="toolbar-group" style="margin-bottom:8px;">
+            <label class="chip-check"><input type="radio" name="drawSource" value="undone" checked />仅未做过（默认）</label>
+            <label class="chip-check"><input type="radio" name="drawSource" value="all" />全部题库</label>
+            <label class="chip-check"><input type="radio" name="drawSource" value="wrong" />仅错题本</label>
+            <label class="chip-check"><input type="radio" name="drawSource" value="fav" />仅收藏题</label>
+          </div>
+          <div id="backfillWrap">
+            <label class="chip-check" style="background:#fffbeb;border-color:#fde68a;">
+              <input type="checkbox" id="chkBackfillDone" />
+              <span>未做题不足时，自动用已做题补足（默认关闭）</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 模式 A/B/C 动态内容区 -->
+        <div id="drawModeContainer"></div>
+
+        <!-- 抽题数量与顺序（模式 A/B 显示；模式 C 由配额决定总数） -->
+        <div class="section-box" id="drawCountSection">
+          <div class="section-title">🔢 抽题数量与顺序（一材多题将自动整组抽取、绝不拆散）</div>
+          <div class="toolbar-group" style="margin-bottom:8px;">
+            <button class="btn btn-sm" data-count="5">5题</button>
+            <button class="btn btn-sm active" data-count="10">10题</button>
+            <button class="btn btn-sm" data-count="15">15题</button>
+            <button class="btn btn-sm" data-count="20">20题</button>
+            <button class="btn btn-sm" data-count="30">30题</button>
+            <button class="btn btn-sm" data-count="0">全部</button>
+            <input type="number" class="text-input" id="inpCustomCount" style="width:82px;" min="1" placeholder="自定义" />
+          </div>
+          <div class="toolbar-group">
+            <label class="chip-check"><input type="radio" name="drawOrder" value="random" checked />随机打乱</label>
+            <label class="chip-check"><input type="radio" name="drawOrder" value="seq" />顺序抽取</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span style="margin-right:auto;font-size:13px;color:var(--muted);" id="drawSummaryHint"></span>
+        <button class="btn" id="btnCancelDraw">取消</button>
+        <button class="btn btn-primary" id="btnStartDraw">开始刷题</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 题库管理 / 导入与备份弹窗 -->
+  <div class="modal-backdrop hidden" id="bankModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>📦 题库管理、JSON 导入与完整备份</span>
+        <button class="btn btn-sm" id="btnCloseBank">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="toolbar-group" style="margin-bottom:12px;">
+          <button class="btn active" data-banktab="json">JSON 批量导入</button>
+          <button class="btn" data-banktab="manual">手动新增带图题目</button>
+          <button class="btn" data-banktab="backup">完整备份与恢复</button>
+          <button class="btn" data-banktab="reset">🔄 重置二刷</button>
+        </div>
+
+        <!-- Tab 1: JSON 导入 -->
+        <div id="bankTabJson">
+          <div class="section-box" style="background:#eff6ff;border-color:#93c5fd;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+              <div>
+                <strong>🚀 内置真题库（分片自动加载）</strong>
+                <div style="font-size:12px;color:var(--muted);" id="builtinLoadStatus">点击右侧按钮即可一键加载全部内置真题到 IndexedDB（支持离线刷题）</div>
+              </div>
+              <button class="btn btn-primary" id="btnLoadBuiltinBank">🚀 一键加载内置真题库</button>
+            </div>
+          </div>
+
+          <div class="section-box" style="font-size:13px;">
+            <strong>标准 JSON 字段说明：</strong>
+            <code>id</code>、<code>module</code>（大模块）、<code>subType</code>（细分题型）、<code>source</code>（来源）、<code>year</code>（数字年份如 2025，省略时自动从 source 提取）、<code>materialId</code> / <code>materialText</code> / <code>materialImages</code>（一材多题）、<code>stem</code>、<code>stemImages</code>、<code>options</code>、<code>answer</code>、<code>analysis</code>。向下兼容旧 <code>category</code> 字段。
+          </div>
+          <div class="toolbar-group" style="margin-bottom:8px;">
+            <button class="btn btn-sm" id="btnFillTemplate">✨ 填入标准 JSON 模板</button>
+            <button class="btn btn-sm" id="btnUploadJson">📂 上传 .json 文件</button>
+            <input type="file" id="fileJsonInput" accept=".json,application/json" class="hidden" />
+          </div>
+          <textarea class="code-textarea" id="jsonImportTextarea" placeholder="在此粘贴 JSON 题目数组..."></textarea>
+          <div class="toolbar-group" style="margin-top:10px;justify-content:space-between;">
+            <div class="toolbar-group">
+              <button class="btn btn-primary" id="btnImportAppend">追加导入（按ID去重）</button>
+              <button class="btn btn-danger" id="btnImportOverwrite">覆盖全部题库</button>
+            </div>
+            <button class="btn btn-warning" id="btnRestoreDefault">恢复默认 10 道示例题</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: 手动新增带图题目 -->
+        <div id="bankTabManual" class="hidden">
+          <div class="form-grid">
+            <div class="form-field">
+              <label>大模块 *</label>
+              <input type="text" class="text-input" id="mModule" value="判断推理" />
+            </div>
+            <div class="form-field">
+              <label>细分题型 *</label>
+              <input type="text" class="text-input" id="mSubType" value="图形推理" />
+            </div>
+            <div class="form-field">
+              <label>来源标签（可选）</label>
+              <input type="text" class="text-input" id="mSource" placeholder="如：2025年省考真题" />
+            </div>
+            <div class="form-field">
+              <label>年份（数字，可选）</label>
+              <input type="number" class="text-input" id="mYear" placeholder="如：2025" />
+            </div>
+          </div>
+          <div class="form-field" style="margin-bottom:10px;">
+            <label>题干文字 *</label>
+            <textarea class="note-textarea" id="mStem" placeholder="输入题干内容..."></textarea>
+          </div>
+          <div class="form-field" style="margin-bottom:10px;">
+            <label>题干配图（本地选图，自动 Canvas 压缩转 Base64）</label>
+            <div class="toolbar-group">
+              <button class="btn btn-sm" id="btnPickManualImg">📷 选择本地图片</button>
+              <input type="file" id="fileManualImg" accept="image/*" class="hidden" />
+              <span id="manualImgStatus" style="font-size:12px;color:var(--muted);">未选择图片</span>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="form-field"><label>选项 A *</label><input type="text" class="text-input" id="mOptA" /></div>
+            <div class="form-field"><label>选项 B *</label><input type="text" class="text-input" id="mOptB" /></div>
+            <div class="form-field"><label>选项 C *</label><input type="text" class="text-input" id="mOptC" /></div>
+            <div class="form-field"><label>选项 D *</label><input type="text" class="text-input" id="mOptD" /></div>
+          </div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label>正确答案 *</label>
+              <select class="select-input" id="mAnswer"><option>A</option><option>B</option><option>C</option><option>D</option></select>
+            </div>
+            <div class="form-field">
+              <label>解析</label>
+              <input type="text" class="text-input" id="mAnalysis" placeholder="输入题目解析..." />
+            </div>
+          </div>
+          <button class="btn btn-primary" id="btnSaveManualQuestion">保存到题库</button>
+        </div>
+
+        <!-- Tab 3: 完整备份 -->
+        <div id="bankTabBackup" class="hidden">
+          <div class="section-box">
+            <strong>IndexedDB 完整备份：</strong>导出包含全部题库、图片、做题记录、错题本、收藏、错因笔记与所有 Apple Pencil 笔迹的单个 JSON 文件，可在电脑和 iPad 之间自由迁移。
+          </div>
+          <div class="toolbar-group">
+            <button class="btn btn-success" id="btnExportBackup">⬇️ 导出全部数据备份 (.json)</button>
+            <button class="btn" id="btnImportBackup">⬆️ 导入备份文件恢复</button>
+            <input type="file" id="fileBackupInput" accept=".json,application/json" class="hidden" />
+          </div>
+        </div>
+
+        <!-- Tab 4: 重置做题状态（方便考前二刷） -->
+        <div id="bankTabReset" class="hidden">
+          <div class="section-box">
+            <strong>🔄 重置做题状态（考前二刷专用）：</strong><br />
+            将所选范围内的题目重新变回「未做」状态，方便在【仅未做过】模式下重新抽题。<br />
+            <span style="color:var(--success);font-weight:600;">安全承诺：不会删除错题本记录、错因笔记、收藏星标或手写笔迹！</span>
+          </div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label>选择大模块</label>
+              <select class="select-input" id="selResetModule">
+                <option value="ALL">全部题库</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>选择细分题型</label>
+              <select class="select-input" id="selResetSubType">
+                <option value="ALL">该模块下全部细分题型</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-warning" id="btnResetProgress">🔄 重置选中范围的做题状态</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模考设置 & 两级成绩单弹窗 -->
+  <div class="modal-backdrop hidden" id="reportModal">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="modal-header">
+        <span id="reportModalTitle">📊 练习成绩单</span>
+        <button class="btn btn-sm" id="btnCloseReportModal">关闭</button>
+      </div>
+      <div class="modal-body" id="reportModalBody"></div>
+      <div class="modal-footer" id="reportModalFooter"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="db.js"></script>
+  <script src="data.js"></script>
+  <script src="canvas.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
