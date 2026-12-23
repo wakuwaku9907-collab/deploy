@@ -35,6 +35,7 @@
   let strokesMap = {}; // key ('q:id' | 'm:materialId' | 'scratchpad') -> strokes[]
 
   let currentView = "practice"; // practice | wrong | fav | print
+  let wrongCategory = "ALL"; // ALL | 政治理论 | 常识判断 | 言语理解与表达 | 数量关系 | 判断推理 | 资料分析
   let currentTool = "select";
   let sessionIds = []; // 当前刷题队列 ID 列表
   let currentIndex = 0;
@@ -284,24 +285,68 @@
     }, 1000);
   }
 
+  const WRONG_SIX_MODULES = [
+    "政治理论",
+    "常识判断",
+    "言语理解与表达",
+    "数量关系",
+    "判断推理",
+    "资料分析"
+  ];
+
+  function normalizeWrongModuleName(mod) {
+    const m = String(mod || "未分类").trim();
+    if (m === "言语理解") return "言语理解与表达";
+    return m;
+  }
+
+  function renderWrongCategoryTabs() {
+    const tabsWrap = $("wrongCategoryTabs");
+    if (!tabsWrap) return;
+    const wrongQuestions = questions.filter((q) => recordsMap[q.id] && recordsMap[q.id].inWrongBook);
+    const counts = { ALL: wrongQuestions.length };
+    WRONG_SIX_MODULES.forEach((m) => (counts[m] = 0));
+    wrongQuestions.forEach((q) => {
+      const m = normalizeWrongModuleName(q.module);
+      counts[m] = (counts[m] || 0) + 1;
+    });
+
+    const tabKeys = ["ALL", ...WRONG_SIX_MODULES];
+    // 如有自定义其他模块错题，也自动追加
+    Object.keys(counts).forEach((k) => {
+      if (!tabKeys.includes(k) && counts[k] > 0) tabKeys.push(k);
+    });
+
+    tabsWrap.innerHTML = "";
+    tabKeys.forEach((key) => {
+      const label = key === "ALL" ? "全部" : key;
+      const cnt = counts[key] || 0;
+      const btn = document.createElement("button");
+      btn.className = "wrong-cat-tab" + (wrongCategory === key ? " active" : "");
+      btn.textContent = `${label} (${cnt})`;
+      btn.addEventListener("click", () => {
+        wrongCategory = key;
+        rebuildViewSession();
+        renderCurrentQuestion();
+      });
+      tabsWrap.appendChild(btn);
+    });
+
+    const redoBtn = $("btnRedoWrongCategory");
+    if (redoBtn) {
+      const activeCnt = counts[wrongCategory] || 0;
+      const activeLabel = wrongCategory === "ALL" ? "全部" : wrongCategory;
+      redoBtn.textContent = `🔄 重刷「${activeLabel}」全部错题 (${activeCnt})`;
+      redoBtn.disabled = activeCnt === 0;
+    }
+  }
+
   function updateBadges() {
     const wrongCount = questions.filter((q) => recordsMap[q.id] && recordsMap[q.id].inWrongBook).length;
     const favCount = questions.filter((q) => recordsMap[q.id] && recordsMap[q.id].fav).length;
     $("wrongBadge").textContent = wrongCount;
     $("favBadge").textContent = favCount;
-
-    // 更新错题本大模块下拉框
-    const sel = $("selWrongModule");
-    const prev = sel.value || "ALL";
-    const mods = Array.from(new Set(questions.map((q) => q.module || "未分类")));
-    sel.innerHTML = `<option value="ALL">全部大模块</option>`;
-    mods.forEach((m) => {
-      const opt = document.createElement("option");
-      opt.value = m;
-      opt.textContent = m;
-      sel.appendChild(opt);
-    });
-    sel.value = mods.includes(prev) ? prev : "ALL";
+    renderWrongCategoryTabs();
   }
 
   function renderAnswerSheet() {
@@ -1422,18 +1467,24 @@
   }
 
   // ==================== 视图切换 ====================
+  function getWrongListByCategory() {
+    const sortBy = $("selWrongSort").value || "count";
+    let list = questions.filter((q) => recordsMap[q.id] && recordsMap[q.id].inWrongBook);
+    if (wrongCategory !== "ALL") {
+      list = list.filter((q) => normalizeWrongModuleName(q.module) === wrongCategory);
+    }
+    list.sort((a, b) => {
+      const ra = getRecord(a.id);
+      const rb = getRecord(b.id);
+      if (sortBy === "count") return (rb.wrongCount || 0) - (ra.wrongCount || 0) || (rb.lastWrongAt || 0) - (ra.lastWrongAt || 0);
+      return (rb.lastWrongAt || 0) - (ra.lastWrongAt || 0);
+    });
+    return list;
+  }
+
   function rebuildViewSession() {
     if (currentView === "wrong") {
-      const modFilter = $("selWrongModule").value || "ALL";
-      const sortBy = $("selWrongSort").value || "count";
-      let list = questions.filter((q) => recordsMap[q.id] && recordsMap[q.id].inWrongBook);
-      if (modFilter !== "ALL") list = list.filter((q) => q.module === modFilter);
-      list.sort((a, b) => {
-        const ra = getRecord(a.id);
-        const rb = getRecord(b.id);
-        if (sortBy === "count") return (rb.wrongCount || 0) - (ra.wrongCount || 0) || (rb.lastWrongAt || 0) - (ra.lastWrongAt || 0);
-        return (rb.lastWrongAt || 0) - (ra.lastWrongAt || 0);
-      });
+      const list = getWrongListByCategory();
       sessionIds = list.map((q) => q.id);
       currentIndex = 0;
     } else if (currentView === "fav") {
@@ -1454,8 +1505,9 @@
     $("controlBar").classList.toggle("hidden", isPrint);
     $("inkToolbar").classList.toggle("hidden", isPrint);
     $("printView").classList.toggle("hidden", !isPrint);
-    $("selWrongModule").classList.toggle("hidden", view !== "wrong");
+    $("selWrongModule").classList.add("hidden");
     $("selWrongSort").classList.toggle("hidden", view !== "wrong");
+    $("wrongCategoryBar").classList.toggle("hidden", view !== "wrong");
 
     if (isPrint) {
       renderPrintView();
@@ -1594,6 +1646,28 @@
     $("selWrongSort").addEventListener("change", () => {
       rebuildViewSession();
       renderCurrentQuestion();
+    });
+
+    // 重刷当前大类全部错题（保留原题干笔迹、错题记录与笔记，仅重置作答状态）
+    $("btnRedoWrongCategory").addEventListener("click", async () => {
+      const list = getWrongListByCategory();
+      if (!list.length) return showToast("当前大类暂无错题");
+      const updated = [];
+      list.forEach((q) => {
+        const rec = getRecord(q.id);
+        rec.selected = "";
+        rec.submitted = false;
+        rec.isCorrect = false;
+        updated.push(rec);
+      });
+      await window.AppDB.putMany("records", updated);
+      sessionIds = list.map((q) => q.id);
+      currentIndex = 0;
+      sessionElapsedSec = 0;
+      questionElapsedSec = 0;
+      renderCurrentQuestion();
+      const label = wrongCategory === "ALL" ? "全部" : wrongCategory;
+      showToast(`已开启「${label}」共 ${list.length} 道错题重刷（保留原笔迹，可点清空笔迹重做）`);
     });
 
     // 字号与行距
