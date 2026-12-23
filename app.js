@@ -1,5 +1,6 @@
 (function () {
   const PREFS_KEY = "gongkao_shuati_prefs_v3";
+  const DRAFT_KEY = "gongkao_shuati_draft_v3";
   const $ = (id) => document.getElementById(id);
 
   // 界面偏好设置（保存在 localStorage）
@@ -33,11 +34,13 @@
   let questions = [];
   let recordsMap = {}; // id -> record
   let strokesMap = {}; // key ('q:id' | 'm:materialId' | 'scratchpad') -> strokes[]
+  let sessionsList = []; // 练习/模考套卷历史记录
 
-  let currentView = "practice"; // practice | wrong | fav | print
+  let currentView = "practice"; // practice | wrong | history | fav | print
   let wrongCategory = "ALL"; // ALL | 政治理论 | 常识判断 | 言语理解与表达 | 数量关系 | 判断推理 | 资料分析
   let currentTool = "select";
   let sessionIds = []; // 当前刷题队列 ID 列表
+  let currentSessionTitle = "日常刷题练习";
   let currentIndex = 0;
 
   // 双计时器
@@ -171,10 +174,11 @@
   // 初始化 IndexedDB 数据
   async function loadAllFromDB() {
     await window.AppDB.openDB();
-    const [dbQuestions, dbRecords, dbStrokes] = await Promise.all([
+    const [dbQuestions, dbRecords, dbStrokes, dbSessions] = await Promise.all([
       window.AppDB.getAll("questions"),
       window.AppDB.getAll("records"),
-      window.AppDB.getAll("strokes")
+      window.AppDB.getAll("strokes"),
+      window.AppDB.getAll("sessions").catch(() => [])
     ]);
 
     if (!dbQuestions || dbQuestions.length === 0) {
@@ -195,6 +199,163 @@
     (dbStrokes || []).forEach((s) => {
       if (s && s.key) strokesMap[s.key] = Array.isArray(s.strokes) ? s.strokes : [];
     });
+
+    sessionsList = Array.isArray(dbSessions) ? dbSessions.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)) : [];
+  }
+
+  // ==================== 未交卷进度自动暂存与断点续刷 ====================
+  function hasUnsubmittedInSession() {
+    if (!sessionIds.length) return false;
+    if (exam.active) return true;
+    if (prefs.mode !== "submit") return false;
+    return sessionIds.some((id) => {
+      const r = recordsMap[id];
+      return !r || !r.submitted;
+    });
+  }
+
+  function saveDraftSnapshot() {
+    if (currentView !== "practice" || !sessionIds.length) return;
+    if (!exam.active && prefs.mode !== "submit") return;
+    if (!hasUnsubmittedInSession()) return;
+
+    const answers = {};
+    const excluded = {};
+    let selectedCount = 0;
+    sessionIds.forEach((id) => {
+      const sel = exam.active ? exam.answers[id] || "" : (recordsMap[id] && recordsMap[id].selected) || "";
+      if (sel) {
+        answers[id] = sel;
+        selectedCount++;
+      }
+      if (recordsMap[id] && Array.isArray(recordsMap[id].excludedKeys) && recordsMap[id].excludedKeys.length) {
+        excluded[id] = recordsMap[id].excludedKeys;
+      }
+    });
+
+    const draft = {
+      savedAt: Date.now(),
+      sessionTitle: currentSessionTitle || "未交卷练习",
+      sessionIds: sessionIds.slice(),
+      currentIndex,
+      mode: exam.active ? "exam" : prefs.mode,
+      examActive: !!exam.active,
+      examDurationSec: exam.durationSec || 900,
+      examRemainingSec: exam.remainingSec || 900,
+      sessionElapsedSec,
+      questionElapsedSec,
+      selectedCount,
+      answers,
+      excluded
+    };
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch (_) {}
+  }
+
+  function loadDraftSnapshot() {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      if (!d || !Array.isArray(d.sessionIds) || !d.sessionIds.length) return null;
+      return d;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function clearDraftSnapshot() {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch (_) {}
+    if ($("draftResumeBanner")) $("draftResumeBanner").classList.add("hidden");
+  }
+
+  function checkAndShowDraftBanner() {
+    const draft = loadDraftSnapshot();
+    const banner = $("draftResumeBanner");
+    if (!draft || !banner) return;
+    const validIds = draft.sessionIds.filter((id) => !!getQuestionById(id));
+    if (!validIds.length) {
+      clearDraftSnapshot();
+      return;
+    }
+    const selCount = Object.keys(draft.answers || {}).filter((id) => !!draft.answers[id] && validIds.includes(id)).length;
+    const modeLabel = draft.examActive ? "限时模考" : "先选后交练习";
+    $("draftBannerText").textContent = `📌 检测到上次有未交卷的${modeLabel}「${draft.sessionTitle || "练习"}」（已选 ${selCount} / ${validIds.length} 题，已用时 ${formatMMSS(draft.sessionElapsedSec || 0)}），是否继续？`;
+    banner.classList.remove("hidden");
+  }
+
+  function resumeDraftSnapshot() {
+    const draft = loadDraftSnapshot();
+    if (!draft) return;
+    const validIds = draft.sessionIds.filter((id) => !!getQuestionById(id));
+    if (!validIds.length) {
+      clearDraftSnapshot();
+      return showToast("草稿中的题目已不存在");
+    }
+
+    sessionIds = validIds;
+    currentSessionTitle = draft.sessionTitle || "断点续刷练习";
+    currentIndex = Math.min(Math.max(0, draft.currentIndex || 0), sessionIds.length - 1);
+    sessionElapsedSec = draft.sessionElapsedSec || 0;
+    questionElapsedSec = draft.questionElapsedSec || 0;
+
+    Object.entries(draft.excluded || {}).forEach(([id, keys]) => {
+      if (Array.isArray(keys)) getRecord(id).excludedKeys = keys;
+    });
+
+    if (draft.examActive) {
+      exam = {
+        active: true,
+        durationSec: draft.examDurationSec || 900,
+        remainingSec: Math.max(10, draft.examRemainingSec || 600),
+        startedAt: Date.now() - sessionElapsedSec * 1000,
+        answers: Object.assign({}, draft.answers || {})
+      };
+      $("examBanner").classList.remove("hidden");
+      updateExamProgress();
+      updateExamTimerUI();
+    } else {
+      exam.active = false;
+      $("examBanner").classList.add("hidden");
+      prefs.mode = "submit";
+      $("selMode").value = "submit";
+      Object.entries(draft.answers || {}).forEach(([id, sel]) => {
+        const rec = getRecord(id);
+        if (!rec.submitted) rec.selected = sel;
+      });
+    }
+
+    $("draftResumeBanner").classList.add("hidden");
+    switchView("practice", true);
+    showToast(`已恢复上次进度：第 ${currentIndex + 1} / ${sessionIds.length} 题`);
+  }
+
+  // 保存一次交卷/模考历史记录到 IndexedDB
+  async function saveSessionRecord(title, qIds, durationSec) {
+    let total = 0;
+    let correct = 0;
+    qIds.forEach((id) => {
+      const q = getQuestionById(id);
+      if (!q) return;
+      total++;
+      const r = recordsMap[id];
+      if (r && r.submitted && r.isCorrect) correct++;
+    });
+    const sessionObj = {
+      id: "sess_" + Date.now(),
+      createdAt: Date.now(),
+      title: title || "刷题练习",
+      questionIds: qIds.slice(),
+      total,
+      correct,
+      rate: total ? Math.round((correct / total) * 100) : 0,
+      durationSec: Math.max(1, durationSec || 0)
+    };
+    sessionsList.unshift(sessionObj);
+    await window.AppDB.put("sessions", sessionObj).catch((e) => console.error("保存套卷记录失败", e));
   }
 
   // 画布初始化
@@ -265,15 +426,18 @@
     }, 60);
   }
 
-  // 双计时器每秒跳动
+  // 双计时器每秒跳动 + 每5秒自动暂存未交卷草稿
   function startTickTimer() {
     clearInterval(tickTimerId);
     tickTimerId = setInterval(() => {
-      if (currentView !== "print" && sessionIds.length > 0) {
+      if (currentView !== "print" && currentView !== "history" && sessionIds.length > 0) {
         sessionElapsedSec++;
         questionElapsedSec++;
         $("sessionTimerPill").textContent = "总用时 " + formatMMSS(sessionElapsedSec);
         $("questionTimerPill").textContent = "本题 " + formatMMSS(questionElapsedSec);
+        if (sessionElapsedSec % 5 === 0) {
+          saveDraftSnapshot();
+        }
       }
       if (exam.active) {
         exam.remainingSec--;
@@ -377,10 +541,15 @@
       btn.addEventListener("click", () => {
         currentIndex = idx;
         questionElapsedSec = 0;
+        saveDraftSnapshot();
         renderCurrentQuestion();
       });
       grid.appendChild(btn);
     });
+
+    const showSubmitAll = !exam.active && prefs.mode === "submit" && currentView === "practice" && sessionIds.length > 0;
+    if ($("btnSubmitAllTop")) $("btnSubmitAllTop").classList.toggle("hidden", !showSubmitAll);
+    if ($("sheetSubmitWrap")) $("sheetSubmitWrap").classList.toggle("hidden", !showSubmitAll);
   }
 
   function renderGallery(wrapEl, images) {
@@ -519,6 +688,7 @@
         else excludedSet.add(opt.key);
         rec.excludedKeys = Array.from(excludedSet);
         persistRecord(q.id);
+        saveDraftSnapshot();
         renderCurrentQuestion();
       });
 
@@ -565,6 +735,7 @@
     if (exam.active) {
       exam.answers[q.id] = key;
       updateExamProgress();
+      saveDraftSnapshot();
       renderCurrentQuestion();
       return;
     }
@@ -576,6 +747,7 @@
       gradeQuestion(q, rec);
     } else {
       persistRecord(q.id);
+      saveDraftSnapshot();
       renderCurrentQuestion();
     }
   }
@@ -1224,11 +1396,19 @@
     }
 
     sessionIds = result.map((q) => q.id);
+    currentSessionTitle =
+      drawConfig.mode === "proportion"
+        ? `按比例组卷（${sessionIds.length}题）`
+        : drawConfig.mode === "module"
+        ? `大模块综合刷（${sessionIds.length}题）`
+        : `细分专项刷（${sessionIds.length}题）`;
     currentIndex = 0;
     sessionElapsedSec = 0;
     questionElapsedSec = 0;
+    clearDraftSnapshot();
     $("drawModal").classList.add("hidden");
     switchView("practice", true);
+    saveDraftSnapshot();
 
     if (startExamImmediately) {
       const mins = drawConfig.presetExamMinutes || 90;
@@ -1319,7 +1499,48 @@
     el.classList.toggle("urgent", exam.remainingSec <= 120);
   }
 
-  function finishExam(autoSubmitted) {
+  // 非模考「先选后交」模式一键交卷（批量批改所有未提交题目）
+  async function submitAllPractice() {
+    if (!sessionIds.length) return showToast("当前没有可提交的题目");
+    const unsubmitted = sessionIds.filter((id) => !(recordsMap[id] && recordsMap[id].submitted));
+    if (!unsubmitted.length) {
+      showTwoLevelReport("📊 本组练习成绩单");
+      return;
+    }
+
+    const unansweredCount = unsubmitted.filter((id) => !(recordsMap[id] && recordsMap[id].selected)).length;
+    if (unansweredCount > 0) {
+      const ok = confirm(`还有 ${unansweredCount} 道题未作答，确定现在交卷吗？`);
+      if (!ok) return;
+    }
+
+    const updated = [];
+    unsubmitted.forEach((qId) => {
+      const q = getQuestionById(qId);
+      if (!q) return;
+      const rec = getRecord(qId);
+      rec.submitted = true;
+      rec.isCorrect = rec.selected === q.answer;
+      if (!rec.timeSpentSec) rec.timeSpentSec = Math.max(1, Math.round(sessionElapsedSec / Math.max(1, sessionIds.length)));
+      if (!rec.isCorrect) {
+        rec.wrongCount = (rec.wrongCount || 0) + 1;
+        rec.lastWrongAt = Date.now();
+        rec.inWrongBook = true;
+      }
+      updated.push(rec);
+    });
+
+    if (updated.length) {
+      await window.AppDB.putMany("records", updated);
+    }
+    await saveSessionRecord(currentSessionTitle || "先选后交练习", sessionIds, sessionElapsedSec);
+    clearDraftSnapshot();
+    renderCurrentQuestion();
+    showTwoLevelReport("📊 本次交卷成绩单");
+  }
+
+  async function finishExam(autoSubmitted) {
+    const updated = [];
     sessionIds.forEach((qId) => {
       const q = getQuestionById(qId);
       if (!q) return;
@@ -1332,8 +1553,15 @@
         rec.lastWrongAt = Date.now();
         rec.inWrongBook = true;
       }
-      persistRecord(qId);
+      updated.push(rec);
     });
+    if (updated.length) {
+      await window.AppDB.putMany("records", updated);
+    }
+    const usedSec = Math.max(1, Math.round((Date.now() - exam.startedAt) / 1000));
+    await saveSessionRecord(`限时模考：${currentSessionTitle || "模考卷"}`, sessionIds, usedSec);
+    clearDraftSnapshot();
+
     exam.active = false;
     $("examBanner").classList.add("hidden");
     prefs.mode = "submit";
@@ -1496,21 +1724,120 @@
     }
   }
 
+  // ==================== 做题记录与全部已做题目视图 ====================
+  function formatDateTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function renderHistorySessions() {
+    const wrap = $("histTabSessions");
+    if (!wrap) return;
+    if (!sessionsList.length) {
+      wrap.innerHTML = `<p style="color:var(--muted);text-align:center;padding:30px;">暂无交卷记录。完成一次「交卷（提交全部）」或「限时模考」后将自动保存在这里。</p>`;
+      return;
+    }
+    wrap.innerHTML = `<div class="history-list"></div>`;
+    const listEl = wrap.querySelector(".history-list");
+    sessionsList.forEach((s) => {
+      const item = document.createElement("div");
+      item.className = "history-item";
+      item.innerHTML = `
+        <div>
+          <strong>${escapeHtml(s.title || "刷题练习")}</strong>
+          <div class="history-meta">${formatDateTime(s.createdAt)} ｜ 共 ${s.total || 0} 题 ｜ 答对 ${s.correct || 0} 题 ｜ 用时 ${formatMMSS(s.durationSec || 0)}</div>
+        </div>
+        <div class="toolbar-group">
+          <span class="tag ${s.rate >= 70 ? "" : "tag-danger"}">正确率 ${s.rate || 0}%</span>
+          <button class="btn btn-sm btn-primary">回看整套题</button>
+        </div>
+      `;
+      item.addEventListener("click", () => {
+        const validIds = (s.questionIds || []).filter((id) => !!getQuestionById(id));
+        if (!validIds.length) return showToast("该记录对应的题目已不在当前题库中");
+        sessionIds = validIds;
+        currentSessionTitle = s.title || "历史回看";
+        currentIndex = 0;
+        switchView("practice", true);
+        showToast(`正在回看「${s.title}」（含原选项、解析与笔迹）`);
+      });
+      listEl.appendChild(item);
+    });
+  }
+
+  function renderHistoryDone() {
+    const wrap = $("doneListContainer");
+    if (!wrap) return;
+    const modFilter = $("selDoneModule").value || "ALL";
+    const resFilter = $("selDoneResult").value || "all";
+
+    const doneQs = questions.filter((q) => {
+      const r = recordsMap[q.id];
+      if (!r || !r.submitted) return false;
+      if (modFilter !== "ALL" && normalizeWrongModuleName(q.module) !== modFilter) return false;
+      if (resFilter === "correct" && !r.isCorrect) return false;
+      if (resFilter === "wrong" && r.isCorrect) return false;
+      return true;
+    });
+
+    $("doneCountHint").textContent = `共 ${doneQs.length} 道已做题${doneQs.length > 200 ? "（当前展示前 200 道）" : ""}`;
+    if (!doneQs.length) {
+      wrap.innerHTML = `<p style="color:var(--muted);text-align:center;padding:30px;">当前筛选条件下暂无已做题目。</p>`;
+      return;
+    }
+
+    wrap.innerHTML = `<div class="history-list"></div>`;
+    const listEl = wrap.querySelector(".history-list");
+    const displayList = doneQs.slice(0, 200);
+    displayList.forEach((q, idx) => {
+      const r = recordsMap[q.id];
+      const stemPlain = String(q.stem || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").slice(0, 68);
+      const item = document.createElement("div");
+      item.className = "history-item";
+      item.innerHTML = `
+        <div style="flex:1;min-width:220px;">
+          <div>
+            <span class="tag">${escapeHtml(q.module)}</span>
+            <span class="tag tag-sub">${escapeHtml(q.subType)}</span>
+            <span class="tag ${r.isCorrect ? "" : "tag-danger"}">${r.isCorrect ? "✅ 做对" : "❌ 做错"}</span>
+          </div>
+          <div class="history-meta" style="color:var(--text);margin-top:6px;">${escapeHtml(stemPlain)}...</div>
+          <div class="history-meta">我的选择：${escapeHtml(r.selected || "未选")} ｜ 正确答案：${escapeHtml(q.answer)}</div>
+        </div>
+        <button class="btn btn-sm">查看原题与笔迹</button>
+      `;
+      item.addEventListener("click", () => {
+        sessionIds = doneQs.map((x) => x.id);
+        currentSessionTitle = "已做题目回看";
+        currentIndex = idx;
+        switchView("practice", true);
+      });
+      listEl.appendChild(item);
+    });
+  }
+
   function switchView(view, keepSession) {
     currentView = view;
     document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
 
     const isPrint = view === "print";
-    $("practiceWorkspace").classList.toggle("hidden", isPrint);
-    $("controlBar").classList.toggle("hidden", isPrint);
-    $("inkToolbar").classList.toggle("hidden", isPrint);
+    const isHistory = view === "history";
+    $("practiceWorkspace").classList.toggle("hidden", isPrint || isHistory);
+    $("controlBar").classList.toggle("hidden", isPrint || isHistory);
+    $("inkToolbar").classList.toggle("hidden", isPrint || isHistory);
     $("printView").classList.toggle("hidden", !isPrint);
+    $("historyView").classList.toggle("hidden", !isHistory);
     $("selWrongModule").classList.add("hidden");
     $("selWrongSort").classList.toggle("hidden", view !== "wrong");
     $("wrongCategoryBar").classList.toggle("hidden", view !== "wrong");
 
     if (isPrint) {
       renderPrintView();
+    } else if (isHistory) {
+      renderHistorySessions();
+      renderHistoryDone();
     } else {
       if (!keepSession) rebuildViewSession();
       renderCurrentQuestion();
@@ -1689,6 +2016,7 @@
       if (currentIndex > 0) {
         currentIndex--;
         questionElapsedSec = 0;
+        saveDraftSnapshot();
         renderCurrentQuestion();
       }
     });
@@ -1696,9 +2024,36 @@
       if (currentIndex < sessionIds.length - 1) {
         currentIndex++;
         questionElapsedSec = 0;
+        saveDraftSnapshot();
         renderCurrentQuestion();
       }
     });
+
+    // 非模考「先选后交」一键交卷按钮（顶部与答题卡底部）
+    $("btnSubmitAllTop").addEventListener("click", submitAllPractice);
+    $("btnSubmitAllSheet").addEventListener("click", submitAllPractice);
+
+    // 未交卷草稿断点续刷按钮
+    $("btnResumeDraft").addEventListener("click", resumeDraftSnapshot);
+    $("btnDiscardDraft").addEventListener("click", () => {
+      clearDraftSnapshot();
+      showToast("已放弃上次未交卷草稿");
+    });
+
+    // 做题记录视图内标签切换与筛选
+    document.querySelectorAll("[data-histtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.histtab;
+        document.querySelectorAll("[data-histtab]").forEach((b) => b.classList.toggle("active", b === btn));
+        $("histTabSessions").classList.toggle("hidden", tab !== "sessions");
+        $("histTabDone").classList.toggle("hidden", tab !== "done");
+        if (tab === "sessions") renderHistorySessions();
+        else renderHistoryDone();
+      });
+    });
+    $("selDoneModule").addEventListener("change", renderHistoryDone);
+    $("selDoneResult").addEventListener("change", renderHistoryDone);
+    $("btnBackFromHistory").addEventListener("click", () => switchView("practice", true));
     $("btnConfirmSubmit").addEventListener("click", () => {
       const q = getCurrentQuestion();
       if (!q) return;
@@ -2157,6 +2512,7 @@
     applyPrefsUI();
     bindEvents();
     renderCurrentQuestion();
+    checkAndShowDraftBanner();
     startTickTimer();
   }
 

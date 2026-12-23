@@ -1,8 +1,8 @@
 // 浏览器原生 IndexedDB 大容量存储封装（题库、做题记录、错题本、笔迹、收藏、笔记、图片）
 (function () {
   const DB_NAME = "GongkaoShuatiDB_v3";
-  const DB_VERSION = 1;
-  const STORES = ["questions", "records", "strokes"];
+  const DB_VERSION = 2;
+  const STORES = ["questions", "records", "strokes", "sessions"];
 
   let dbPromise = null;
 
@@ -24,6 +24,9 @@
         }
         if (!db.objectStoreNames.contains("strokes")) {
           db.createObjectStore("strokes", { keyPath: "key" });
+        }
+        if (!db.objectStoreNames.contains("sessions")) {
+          db.createObjectStore("sessions", { keyPath: "id" });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -75,17 +78,19 @@
   }
 
   async function exportAll() {
-    const [questions, records, strokes] = await Promise.all([
+    const [questions, records, strokes, sessions] = await Promise.all([
       getAll("questions"),
       getAll("records"),
-      getAll("strokes")
+      getAll("strokes"),
+      getAll("sessions")
     ]);
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       questions,
       records,
-      strokes
+      strokes,
+      sessions
     };
   }
 
@@ -101,6 +106,9 @@
     }
     if (Array.isArray(payload.strokes) && payload.strokes.length) {
       await putMany("strokes", payload.strokes);
+    }
+    if (Array.isArray(payload.sessions) && payload.sessions.length) {
+      await putMany("sessions", payload.sessions);
     }
   }
 
