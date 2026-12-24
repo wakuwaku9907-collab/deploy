@@ -1,8 +1,8 @@
 // 浏览器原生 IndexedDB 大容量存储封装（题库、做题记录、错题本、笔迹、收藏、笔记、图片）
 (function () {
   const DB_NAME = "GongkaoShuatiDB_v3";
-  const DB_VERSION = 2;
-  const STORES = ["questions", "records", "strokes", "sessions"];
+  const DB_VERSION = 3;
+  const STORES = ["questions", "records", "strokes", "sessions", "activeSession"];
 
   let dbPromise = null;
 
@@ -27,6 +27,9 @@
         }
         if (!db.objectStoreNames.contains("sessions")) {
           db.createObjectStore("sessions", { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains("activeSession")) {
+          db.createObjectStore("activeSession", { keyPath: "id" });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -56,8 +59,16 @@
     return withStore(storeName, "readonly", (store) => store.getAll());
   }
 
+  async function get(storeName, key) {
+    return withStore(storeName, "readonly", (store) => store.get(key));
+  }
+
   async function put(storeName, item) {
     return withStore(storeName, "readwrite", (store) => store.put(item));
+  }
+
+  async function deleteKey(storeName, key) {
+    return withStore(storeName, "readwrite", (store) => store.delete(key));
   }
 
   async function putMany(storeName, items) {
@@ -85,6 +96,7 @@
       getAll("sessions")
     ]);
     return {
+      backupType: "full",
       schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       questions,
@@ -94,8 +106,52 @@
     };
   }
 
+  // 轻量进度备份：仅导出用户动态进度（做题记录、错题本、收藏、笔记、笔迹、套卷历史，可选手动新增题目），绝不导出内置题库
+  async function exportProgressOnly(includeCustomQuestions = true) {
+    const [records, strokes, sessions, allQuestions] = await Promise.all([
+      getAll("records"),
+      getAll("strokes"),
+      getAll("sessions"),
+      includeCustomQuestions ? getAll("questions") : Promise.resolve([])
+    ]);
+    const customQuestions = includeCustomQuestions
+      ? (allQuestions || []).filter((q) => q && typeof q.id === "string" && q.id.startsWith("manual_"))
+      : [];
+    return {
+      backupType: "progress_only",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      records: records || [],
+      strokes: strokes || [],
+      sessions: sessions || [],
+      customQuestions
+    };
+  }
+
+  // 轻量进度恢复：绝不清空当前内置题库，按 ID 合并/覆盖进度、错题、收藏、笔记与笔迹
+  async function importProgressOnly(payload) {
+    const records = Array.isArray(payload.records) ? payload.records.filter((r) => r && r.id) : [];
+    const strokes = Array.isArray(payload.strokes) ? payload.strokes.filter((s) => s && s.key) : [];
+    const sessions = Array.isArray(payload.sessions) ? payload.sessions.filter((s) => s && s.id) : [];
+    const customQuestions = Array.isArray(payload.customQuestions) ? payload.customQuestions.filter((q) => q && q.id) : [];
+
+    if (records.length) await putMany("records", records);
+    if (strokes.length) await putMany("strokes", strokes);
+    if (sessions.length) await putMany("sessions", sessions);
+    if (customQuestions.length) await putMany("questions", customQuestions);
+
+    const wrongCount = records.filter((r) => r.inWrongBook).length;
+    return {
+      recordsCount: records.length,
+      wrongCount,
+      strokesCount: strokes.length,
+      sessionsCount: sessions.length,
+      customQuestionsCount: customQuestions.length
+    };
+  }
+
   async function importAll(payload) {
-    for (const name of STORES) {
+    for (const name of ["questions", "records", "strokes", "sessions"]) {
       await clearStore(name);
     }
     if (Array.isArray(payload.questions) && payload.questions.length) {
@@ -115,10 +171,14 @@
   window.AppDB = {
     openDB,
     getAll,
+    get,
     put,
+    deleteKey,
     putMany,
     clearStore,
     exportAll,
+    exportProgressOnly,
+    importProgressOnly,
     importAll
   };
 })();

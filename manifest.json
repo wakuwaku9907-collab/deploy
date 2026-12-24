@@ -1,0 +1,19 @@
+{
+  "name": "公考手写刷题本",
+  "short_name": "公考刷题本",
+  "description": "专为 iPad Safari + Apple Pencil 打造的公考/职测手写刷题本",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#f5f0e6",
+  "background_color": "#f5f0e6",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

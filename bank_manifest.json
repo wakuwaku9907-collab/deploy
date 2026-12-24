@@ -1,9 +1,51 @@
 {
-  "total": 58779,
+  "schemaVersion": 2,
+  "source": "kaogong.db",
+  "total": 27506,
   "files": [
-    "bank_1.json",
-    "bank_2.json",
-    "bank_3.json",
-    "bank_4.json"
+    "banks/zhengzhi.json",
+    "banks/changshi.json",
+    "banks/yanyu.json",
+    "banks/shuliang.json",
+    "banks/panduan.json",
+    "banks/ziliao.json"
+  ],
+  "modules": [
+    {
+      "module": "政治理论",
+      "file": "banks/zhengzhi.json",
+      "count": 1084,
+      "sizeMB": 2.54
+    },
+    {
+      "module": "常识判断",
+      "file": "banks/changshi.json",
+      "count": 4844,
+      "sizeMB": 10.01
+    },
+    {
+      "module": "言语理解与表达",
+      "file": "banks/yanyu.json",
+      "count": 6957,
+      "sizeMB": 20.43
+    },
+    {
+      "module": "数量关系",
+      "file": "banks/shuliang.json",
+      "count": 3223,
+      "sizeMB": 5.6
+    },
+    {
+      "module": "判断推理",
+      "file": "banks/panduan.json",
+      "count": 7749,
+      "sizeMB": 35.03
+    },
+    {
+      "module": "资料分析",
+      "file": "banks/ziliao.json",
+      "count": 3649,
+      "sizeMB": 19.31
+    }
   ]
 }

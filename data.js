@@ -174,7 +174,11 @@
     const materialText = raw.materialText ? String(raw.materialText) : "";
     const materialType = materialId ? classifyMaterialType(raw, materialText, materialImages) : "";
 
-    return {
+    const qtype = raw.qtype ? String(raw.qtype).trim() : "single";
+    const rawAns = raw.answer ? String(raw.answer).trim().toUpperCase() : "A";
+    const answer = qtype === "multi" ? rawAns.replace(/[^A-F]/g, "") || "A" : rawAns.slice(0, 1) || "A";
+
+    const normalized = {
       id,
       module: moduleName,
       subType,
@@ -187,9 +191,26 @@
       stem: raw.stem ? String(raw.stem) : "",
       stemImages,
       options,
-      answer: raw.answer ? String(raw.answer).trim().toUpperCase().slice(0, 1) : "A",
+      answer,
       analysis: raw.analysis ? String(raw.analysis) : "暂无解析。"
     };
+
+    // 保留 kaogong.db 扩展字段（省份、题型、考点、深度解析、争议核查等）
+    if (raw.qid) normalized.qid = String(raw.qid);
+    if (raw.region) normalized.region = String(raw.region).trim();
+    if (raw.qtype) normalized.qtype = qtype;
+    if (raw.dbSource) normalized.dbSource = String(raw.dbSource).trim();
+    if (raw.materialTitle) normalized.materialTitle = String(raw.materialTitle).trim();
+    if (raw.kadian) normalized.kadian = String(raw.kadian).trim();
+    if (raw.freq) normalized.freq = Number(raw.freq);
+    if (raw.nPaper) normalized.nPaper = Number(raw.nPaper);
+    if (raw.deepAnalysis && typeof raw.deepAnalysis === "object") {
+      normalized.deepAnalysis = raw.deepAnalysis;
+    }
+    if (raw.reviewVerified && typeof raw.reviewVerified === "object") {
+      normalized.reviewVerified = raw.reviewVerified;
+    }
+    return normalized;
   }
 
   window.DEFAULT_QUESTIONS = [
